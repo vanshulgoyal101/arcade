@@ -16,7 +16,7 @@ export interface MoveResult {
   board: Board;
   gained: number;
   moved: boolean;
-  merged: number[]; // indices that just merged, for the pop animation
+  merged: number[]; // indices that just merged, for the merge highlight
   movements: Movement[]; // where every tile travelled, for the slide animation
 }
 

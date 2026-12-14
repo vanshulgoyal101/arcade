@@ -70,6 +70,28 @@ describe('2048/dom', () => {
     expect(tiles(app).join('|')).not.toBe(before);
   });
 
+  it.each([40, 120])('clears merge effects on the next move after %ims without dropping input', async (delay) => {
+    const app = await mountGame(async () => {
+      const { Game } = await import('../2048/src/game');
+      const originalStart = Game.prototype.start;
+      shareSpies.push(vi.spyOn(Game.prototype, 'start').mockImplementationOnce(function (this: InstanceType<typeof Game>) {
+        originalStart.call(this);
+        this.board.fill(0);
+        this.board[0] = this.board[1] = 2;
+        this.board[4] = this.board[5] = 2;
+      }));
+      await import('../2048/src/main');
+    });
+    press('ArrowLeft');
+    vi.advanceTimersByTime(delay);
+    if (delay === 120) expect(app.querySelectorAll('.tile.merged')).toHaveLength(2);
+    press('ArrowDown');
+    expect(app.querySelectorAll('.tile.merged, .tile.fresh')).toHaveLength(0);
+    vi.advanceTimersByTime(120);
+    expect(filled(app)).toContain('8');
+    expect(Number(app.querySelector('#score')!.textContent)).toBeGreaterThanOrEqual(16);
+  });
+
   it('paints each tile with a value hook the stylesheet can target', async () => {
     const app = await load();
     const tile = app.querySelector<HTMLElement>('.tile');

@@ -53,6 +53,8 @@ hub, its ItemList, and its public leaderboard contain ten games.
   share one fixed play area, while Flash quizzes and Word practice reserve
   consistent question and answer targets across their full content banks.
   Late-game 2048 values scale by digit count so they remain inside their tiles.
+  2048 merges use a brief highlight instead of a scale bounce; rapid moves clear
+  prior tile effects without dropping input, and reduced motion disables them.
 - Persistent retry queue, monotonic headline scores, competition-style tied ranks,
   bounded public leaderboard queries, and private saved-data/profile reads.
 - Installable hub manifest with game shortcuts, unrestricted orientation, and

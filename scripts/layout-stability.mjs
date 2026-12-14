@@ -239,6 +239,23 @@ async function verifyLargeTiles(context, base) {
   }, Array.from({ length: 30 }, (_, exponent) => 2 ** (exponent + 1)));
   assert.deepEqual(failures, [], 'large 2048 tiles must fit their cells');
   sameBoxes(board, await boxes(page, ['#board']), 'large 2048 values');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const effect of ['fresh', 'merged']) {
+    const motion = await page.locator('.tile').evaluate((tile, effect) => {
+      tile.className = `tile ${effect}`;
+      const animation = tile.getAnimations()[0];
+      return {
+        duration: animation?.effect.getTiming().duration,
+        frames: animation?.effect.getKeyframes(),
+      };
+    }, effect);
+    assert.equal(motion.duration, 100, `2048 ${effect} feedback must be brief`);
+    assert(motion.frames?.every(frame => !('scale' in frame) && !('transform' in frame)),
+      `2048 ${effect} feedback must not bounce or interfere with sliding`);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await page.locator('.tile').evaluate(tile => tile.getAnimations().length), 0,
+    '2048 reduced motion must disable tile feedback');
   await page.close();
 }
 

@@ -140,7 +140,9 @@ function landSlide(): void {
   if (!settle) return;
   clearTimeout(settle);
   settle = 0;
-  renderTiles(game.lastMerged, game.spawned);
+  renderTiles();
+  // Establish the landed positions before a rapid input starts the next slide.
+  void tilesEl.offsetWidth;
 }
 
 function scheduleBestSync(): void {
@@ -171,6 +173,7 @@ function tryMove(dir: Direction): void {
   for (const m of game.lastMovements) {
     const el = tileEls.get(m.from);
     if (!el) continue;
+    el.classList.remove('merged', 'fresh');
     if (m.merged) el.style.zIndex = '2';
     setPos(el, m.to);
   }
