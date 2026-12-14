@@ -239,6 +239,52 @@ describe('mafia/dom', () => {
     expect(app.querySelector('[data-action="rematch"]')).not.toBeNull();
   });
 
+  it('hands the room to another player after an inline confirm', async () => {
+    const after = makeView({ version: 2, me: { seat: 1, name: 'Asha', host: false, role: null, alive: true },
+      players: NAMES.map((_, i) => player(i + 1, { host: i === 2 })) });
+    api.host.mockResolvedValue(after);
+    const app = await rejoin(makeView());
+    await flush();
+    expect(app.querySelectorAll('[data-action="offer-host"]').length).toBe(4);
+    click(app.querySelector('[data-action="offer-host"][data-seat="3"]')!);
+    expect(api.host).not.toHaveBeenCalled();
+    expect(app.querySelector('[data-action="cancel-transfer"]')).not.toBeNull();
+    click(app.querySelector('[data-action="cancel-transfer"]')!);
+    expect(app.querySelector('[data-action="transfer"]')).toBeNull();
+    click(app.querySelector('[data-action="offer-host"][data-seat="3"]')!);
+    click(app.querySelector('[data-action="transfer"][data-seat="3"]')!);
+    await flush();
+    expect(api.host).toHaveBeenCalledWith(TOK, 'transfer', { seat: 3 });
+    expect(app.querySelector('[data-action="offer-host"], [data-action="kick"], [data-action="start"]')).toBeNull();
+    expect(app.querySelector('#toast')?.textContent).toMatch(/Chen is now the host/);
+  });
+
+  it('keeps a moderator from handing over the room mid-game', async () => {
+    const view = makeView({
+      phase: 'night', round: 1, moderated: true, deadline: Date.now() + 45000,
+      me: { seat: 1, name: 'Asha', host: true, role: 'moderator', alive: true },
+      players: NAMES.map((_, i) => player(i + 1, { role: i === 0 ? 'moderator' : 'villager' })),
+      log: [{ round: 1, kind: 'start', seat: null, role: null }],
+    });
+    const app = await rejoin(view);
+    await flush();
+    expect(app.querySelector('[data-action="offer-host"]')).toBeNull();
+  });
+
+  it('draws the timer at its true width from the first paint', async () => {
+    const app = await rejoin(makeView({
+      phase: 'day', round: 1, version: 4, deadline: Date.now() + 9000, settings: { day: 60, night: 45, vote: 60, reveal: true },
+      me: { seat: 2, name: 'Bilal', host: false, role: 'villager', alive: true },
+      log: [{ round: 1, kind: 'quiet', seat: null, role: null }],
+    }));
+    await flush();
+    const bar = app.querySelector<HTMLElement>('#timer-bar')!;
+    const scale = Number(/scaleX\(([\d.]+)\)/.exec(bar.style.transform)![1]);
+    expect(scale).toBeGreaterThan(0.1);
+    expect(scale).toBeLessThan(0.2);
+    expect(app.querySelector('.clock')!.classList.contains('urgent')).toBe(true);
+  });
+
   it('drops a stale seat and returns home when the room is gone', async () => {
     const { ApiError } = await import('../mafia/src/api');
     api.state.mockRejectedValue(new ApiError('not_in_room'));

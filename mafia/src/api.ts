@@ -102,7 +102,7 @@ export const api = {
   state: (token: string) => rpc<View>('mafia_state', { p_token: token }),
   act: (token: string, target: number | null, phase: Phase, round: number) =>
     rpc<View>('mafia_act', { p_token: token, p_target: target, p_phase: phase, p_round: round }),
-  host: (token: string, command: 'settings' | 'kick' | 'start' | 'rematch' | 'advance', arg: object = {}) =>
+  host: (token: string, command: 'settings' | 'kick' | 'start' | 'rematch' | 'advance' | 'transfer', arg: object = {}) =>
     rpc<View>('mafia_host', { p_token: token, p_command: command, p_arg: arg }),
   leave: (token: string) => rpc<null>('mafia_leave', { p_token: token }),
 };

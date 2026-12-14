@@ -1,7 +1,7 @@
 import './styles.css';
 import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
 import { ICON, ROLE_ICON } from './icons';
-import { ROLE_INFO, eventLine, last, phaseScript, speak, voiceEnabled, setVoiceEnabled, canSpeak } from './narrator';
+import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnabled, setVoiceEnabled, canSpeak, unlockVoice, preloadVoice } from './narrator';
 
 const STORE_KEY = 'mafia.v1';
 const MIN_PLAYERS = 4;
@@ -60,10 +60,12 @@ let view: View | null = null;
 let token: string | null = null;
 let channel: Live | null = null;
 let clockOffset = 0;
+let clockSynced = false;
 let lastKey = '';
 let shownRole = false;
 let pollTimer = 0;
 let expiredFor: number | null = null;
+let pendingHost: number | null = null;
 let homeTab: 'host' | 'join' = codeFromUrl() ? 'join' : 'host';
 
 function renderVoice(): void {
@@ -74,19 +76,45 @@ function renderVoice(): void {
   voiceBtn.setAttribute('aria-label', voiceBtn.title);
   voiceBtn.hidden = !canSpeak();
 }
+document.addEventListener('pointerdown', unlockVoice, { capture: true });
+document.addEventListener('keydown', unlockVoice, { capture: true });
+let voiceLoaded = false;
 voiceBtn.addEventListener('click', () => {
   const on = !voiceEnabled(view?.moderated);
   setVoiceEnabled(on);
   renderVoice();
   toast(on ? 'Narrator voice on' : 'Narrator voice off');
-  if (on && view && view.phase !== 'lobby') speak(phaseScript(view), view.moderated);
+  if (on && view && view.phase !== 'lobby') { unlockVoice(); speak(phaseClips(view), view.moderated); }
 });
 
 // ---------- helpers ----------
 const hue = (seat: number) => (seat * 67 + 12) % 360;
 const avatar = (p: Pick<Player, 'seat' | 'name'>, size = '') =>
   `<span class="av${size}" style="--h:${hue(p.seat)}" aria-hidden="true">${esc([...p.name][0]?.toUpperCase() ?? '?')}</span>`;
+const canTransfer = (v: View) => v.me.host && (!v.moderated || v.phase === 'lobby' || v.phase === 'over');
+/** Host-only row controls: hand over the room (with an inline confirm) and, in the lobby, remove a player. */
+function hostControls(v: View, p: Player): string {
+  if (!v.me.host || p.seat === v.me.seat) return '';
+  const title = v.moderated ? 'moderator' : 'host';
+  if (pendingHost === p.seat) {
+    return `<span class="confirm-host" role="group" aria-label="Make ${esc(p.name)} the ${title}?">
+      <button type="button" class="btn tiny primary" data-action="transfer" data-seat="${p.seat}">Make ${title}</button>
+      <button type="button" class="kick" data-action="cancel-transfer" data-seat="${p.seat}" aria-label="Cancel">${ICON.close()}</button></span>`;
+  }
+  const offer = canTransfer(v)
+    ? `<button type="button" class="kick crown-btn" data-action="offer-host" data-seat="${p.seat}" aria-label="Make ${esc(p.name)} the ${title}" title="Make ${title}">${ICON.crown(16)}</button>`
+    : '';
+  const kick = v.phase === 'lobby'
+    ? `<button type="button" class="kick" data-action="kick" data-seat="${p.seat}" aria-label="Remove ${esc(p.name)}" title="Remove">${ICON.close()}</button>`
+    : '';
+  return offer + kick;
+}
 const playerName = (seat: number | null) => view?.players.find((p) => p.seat === seat)?.name ?? 'Someone';
+const timeFraction = (v: View, left: number) => {
+  const total = (v.settings[v.phase as 'day' | 'night' | 'vote'] ?? 60) * 1000;
+  return Math.max(0, Math.min(1, left / total)).toFixed(4);
+};
+const isUrgent = (left: number) => left > 0 && left <= 10000;
 const remaining = () => (view?.deadline ? Math.max(0, view.deadline - (Date.now() + clockOffset)) : 0);
 const fmtTime = (ms: number) => {
   const s = Math.ceil(ms / 1000);
@@ -165,7 +193,11 @@ function refresh(): Promise<void> {
 
 function apply(next: View, broadcast = false): void {
   const previous = view;
-  clockOffset = next.now - Date.now();
+  // Server time minus local time, as seen on arrival. Each sample is low by that
+  // response's latency, so keep the best one; reset if the clocks really moved.
+  const sample = next.now - Date.now();
+  clockOffset = !clockSynced || Math.abs(sample - clockOffset) > 5000 ? sample : Math.max(clockOffset, sample);
+  clockSynced = true;
   if (previous && next.version < previous.version && next.code === previous.code) return;
   view = next;
   if (!channel || previous?.channel !== next.channel) {
@@ -177,15 +209,20 @@ function apply(next: View, broadcast = false): void {
     });
   }
   if (broadcast) channel?.ping();
+  if (previous && previous.code === next.code && !previous.me.host && next.me.host) {
+    toast(next.moderated ? 'You are now the moderator.' : 'You are now the host.');
+  }
+  if (pendingHost !== null && (!canTransfer(next) || !next.players.some((p) => p.seat === pendingHost))) pendingHost = null;
   const changedPhase = previous && (previous.phase !== next.phase || previous.round !== next.round);
   if (changedPhase) {
     if (previous.phase === 'lobby' && next.phase === 'night') showRole();
-    if (next.phase !== 'lobby') speak(phaseScript(next), next.moderated);
+    if (next.phase !== 'lobby') speak(phaseClips(next), next.moderated);
     if (navigator.vibrate && next.phase !== 'lobby') navigator.vibrate(60);
   } else if (!previous && next.phase === 'night' && next.round === 1 && next.log.length <= 1) {
     showRole();
   }
   if (next.deadline !== previous?.deadline) expiredFor = null;
+  if (!voiceLoaded && voiceEnabled(next.moderated)) { voiceLoaded = true; preloadVoice(); }
   renderVoice();
   render();
 }
@@ -220,11 +257,8 @@ setInterval(() => {
   const timer = screen.querySelector<HTMLElement>('#timer');
   const bar = screen.querySelector<HTMLElement>('#timer-bar');
   if (timer) timer.textContent = fmtTime(left);
-  if (bar) {
-    const total = (view.settings[view.phase as 'day' | 'night' | 'vote'] ?? 60) * 1000;
-    bar.style.transform = `scaleX(${Math.min(1, left / total)})`;
-  }
-  screen.querySelector('.clock')?.classList.toggle('urgent', left > 0 && left <= 10000);
+  if (bar) bar.style.transform = `scaleX(${timeFraction(view, left)})`;
+  screen.querySelector('.clock')?.classList.toggle('urgent', isUrgent(left));
   if (left === 0 && expiredFor !== view.deadline) {
     expiredFor = view.deadline;
     setTimeout(() => { void refresh(); }, 250 + Math.random() * 600);
@@ -341,7 +375,7 @@ function lobbyHtml(v: View): string {
                 <span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
                 ${p.host ? `<span class="badge host">${ICON.crown()} ${v.moderated ? 'Moderator' : 'Host'}</span>` : ''}
                 <span class="dot${p.online ? ' on' : ''}" title="${p.online ? 'Online' : 'Away'}"></span>
-                ${isHost && !p.host ? `<button type="button" class="kick" data-action="kick" data-seat="${p.seat}" aria-label="Remove ${esc(p.name)}">${ICON.close()}</button>` : ''}
+                ${isHost ? hostControls(v, p) : ''}
               </li>`).join('')}
           </ul>
           ${isHost
@@ -543,9 +577,10 @@ function rosterCard(v: View): string {
     <ul class="people compact">
       ${players.map((p) => `
         <li class="person${p.alive ? '' : ' dead'}${p.seat === v.me.seat ? ' me' : ''}">
-          ${avatar(p)}<span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
+          ${avatar(p)}<span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}${p.host ? `<span class="host-mark" title="Host" aria-label="Host">${ICON.crown(13)}</span>` : ''}</span>
           ${p.role && (p.seat !== v.me.seat || v.phase === 'over') ? roleTag(p.role) : ''}
           ${p.alive ? `<span class="dot${p.online ? ' on' : ''}" title="${p.online ? 'Online' : 'Away'}"></span>` : `<span class="out">${ICON.skull(14)}</span>`}
+          ${hostControls(v, p)}
         </li>`).join('')}
     </ul>
   </div>`;
@@ -562,6 +597,7 @@ function storyCard(v: View): string {
 function gameHtml(v: View): string {
   const meta = phaseMeta(v);
   const timed = v.phase !== 'over' && v.deadline;
+  const left = remaining();
   const script = phaseScript(v);
   const panel = v.phase === 'night' ? nightPanel(v) : v.phase === 'day' ? dayPanel(v) : v.phase === 'vote' ? votePanel(v) : overPanel(v);
   return `
@@ -570,9 +606,9 @@ function gameHtml(v: View): string {
         <div class="status card">
           <div class="status-top">
             <span class="phase-pill p-${v.phase}">${meta.icon}${meta.label}</span>
-            ${timed ? `<span class="clock"><span id="timer">${fmtTime(remaining())}</span></span>` : ''}
+            ${timed ? `<span class="clock${isUrgent(left) ? ' urgent' : ''}"><span id="timer">${fmtTime(left)}</span></span>` : ''}
           </div>
-          ${timed ? '<div class="timer-track"><span id="timer-bar"></span></div>' : ''}
+          ${timed ? `<div class="timer-track" aria-hidden="true"><span id="timer-bar" style="transform:scaleX(${timeFraction(v, left)})"></span></div>` : ''}
           ${script ? `<p class="script${v.me.role === 'moderator' ? ' read' : ''}">${v.me.role === 'moderator' ? '<span class="eyebrow">Read aloud</span>' : ''}${esc(script)}</p>` : ''}
         </div>
         ${!v.me.alive && v.phase !== 'over' && v.me.role !== 'moderator' ? '<div class="notice">You were eliminated. Keep watching, but no hints on the call.</div>' : ''}
@@ -590,7 +626,7 @@ function renderKey(v: View | null): string {
   if (!v) return `home:${homeTab}`;
   const { now: _now, ...rest } = v;
   void _now;
-  return JSON.stringify([rest, shownRole]);
+  return JSON.stringify([rest, shownRole, pendingHost]);
 }
 
 function render(): void {
@@ -646,15 +682,48 @@ screen.addEventListener('click', (event) => {
     case 'start':
       void run(async () => apply(await api.host(t, 'start'), true), button);
       break;
-    case 'advance':
-      void run(async () => apply(await api.host(t, 'advance'), true), button);
+    case 'advance': {
+      const { phase, round } = view;
+      void run(async () => {
+        try {
+          apply(await api.host(t, 'advance', { phase, round }), true);
+        } catch (error) {
+          if (error instanceof ApiError && error.code === 'phase_closed') void refresh();
+          throw error;
+        }
+      }, button);
       break;
+    }
     case 'rematch':
       void run(async () => apply(await api.host(t, 'rematch'), true), button);
       break;
     case 'kick':
       void run(async () => apply(await api.host(t, 'kick', { seat }), true), button);
       break;
+    case 'offer-host':
+      pendingHost = seat;
+      render();
+      screen.querySelector<HTMLElement>(`[data-action="transfer"][data-seat="${seat}"]`)?.focus();
+      break;
+    case 'cancel-transfer':
+      pendingHost = null;
+      render();
+      screen.querySelector<HTMLElement>(`[data-action="offer-host"][data-seat="${seat}"]`)?.focus();
+      break;
+    case 'transfer': {
+      const name = playerName(seat);
+      const title = view.moderated ? 'moderator' : 'host';
+      void run(async () => {
+        try {
+          apply(await api.host(t, 'transfer', { seat }), true);
+          toast(`${name} is now the ${title}.`);
+        } finally {
+          pendingHost = null;
+          render();
+        }
+      }, button);
+      break;
+    }
     case 'day':
       void run(async () => apply(await api.host(t, 'settings', { day: Number(button.dataset.value) }), true), button);
       break;
@@ -672,6 +741,14 @@ screen.addEventListener('click', (event) => {
       }, button);
       break;
   }
+});
+
+screen.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || pendingHost === null) return;
+  const seat = pendingHost;
+  pendingHost = null;
+  render();
+  screen.querySelector<HTMLElement>(`[data-action="offer-host"][data-seat="${seat}"]`)?.focus();
 });
 
 screen.addEventListener('change', (event) => {

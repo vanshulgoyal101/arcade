@@ -53,6 +53,16 @@ describe('service worker resilience', () => {
     expect(environment.fetch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['/mafia/voice/night.m4a', new Headers()],
+    ['/assets/clip.bin', new Headers({ Range: 'bytes=0-' })],
+  ])('leaves streamed media to the browser (%s)', async (path, headers) => {
+    const environment = worker();
+    expect((await environment.request(path as string, { headers: headers as Headers })).response).toBeUndefined();
+    expect(environment.caches.match).not.toHaveBeenCalled();
+    expect(environment.fetch).not.toHaveBeenCalled();
+  });
+
   it.each(['no-store', 'private, max-age=600', 'max-age=0, no-store', 'private="cookie"'])('does not persist responses marked %s', async control => {
     const environment = worker();
     environment.caches.match.mockResolvedValueOnce(null);

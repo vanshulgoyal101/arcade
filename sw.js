@@ -41,6 +41,9 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Media is streamed with Range requests; Safari will not play a cached 200 in reply.
+  if (req.destination === 'audio' || req.destination === 'video' || req.headers.has('range') ||
+      /\.(?:m4a|mp3|ogg|wav|webm|mp4)$/i.test(url.pathname)) return;
   if (req.cache === 'no-store' || req.headers.has('authorization') ||
       [...url.searchParams.keys()].some(key => AUTH_PARAMS.has(key.toLowerCase()))) return;
 

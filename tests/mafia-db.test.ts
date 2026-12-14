@@ -176,6 +176,7 @@ describe('mafia database', () => {
     const over = await act(game.bySeat.get(villagers[1])!.token, null);
     expect(over.phase).toBe('over');
     expect(over.winner).toBe('town');
+    expect(over.round).toBe(1);
     expect(over.players.every((p) => p.role)).toBe(true);
     expect(over.log.slice(-2)).toEqual([
       { round: 1, kind: 'lynch', seat: mafia, role: 'mafia' },
@@ -285,8 +286,45 @@ describe('mafia database', () => {
     await fails('mafia_act($1, $2)', [game.tokens[0], 2], 'cannot_act');
     const player = await state(game.tokens[1]);
     expect(player.players.find((p) => p.seat === 1)!.role).toBe('moderator');
-    expect((await host(game.tokens[0], 'advance')).phase).toBe('day');
+    expect((await host(game.tokens[0], 'advance', { phase: 'night', round: 1 })).phase).toBe('day');
+    // A late "end the night" tap must not cut the discussion that has just begun.
+    await fails('mafia_host($1, $2, $3)', [game.tokens[0], 'advance', '{"phase": "night", "round": 1}'], 'phase_closed');
+    await fails('mafia_host($1, $2, $3)', [game.tokens[0], 'advance', '{"phase": "day", "round": 2}'], 'phase_closed');
     expect((await host(game.tokens[0], 'advance')).phase).toBe('vote');
+  });
+
+  it('lets the host hand the room to another player', async () => {
+    const game = await room(['Asha', 'Ben', 'Cy', 'Dev', 'Esha']);
+    const hostCall = 'mafia_host($1, $2, $3)';
+    await fails(hostCall, [game.tokens[0], 'transfer', '{"seat": 1}'], 'bad_target');
+    await fails(hostCall, [game.tokens[0], 'transfer', '{"seat": 9}'], 'bad_target');
+    await fails(hostCall, [game.tokens[0], 'transfer', '{}'], 'bad_target');
+    await fails(hostCall, [game.tokens[1], 'transfer', '{"seat": 3}'], 'host_only');
+    const before = await state(game.tokens[0]);
+    const view = await host(game.tokens[0], 'transfer', { seat: 2 });
+    expect(view.me.host).toBe(false);
+    expect(view.version).toBeGreaterThan(before.version);
+    expect(view.players.filter((p) => p.host).map((p) => p.seat)).toEqual([2]);
+    await fails('mafia_host($1, $2)', [game.tokens[0], 'start'], 'host_only');
+    // Unmoderated rooms can change hands mid-game.
+    expect((await host(game.tokens[1], 'start')).phase).toBe('night');
+    expect((await host(game.tokens[1], 'transfer', { seat: 3 })).me.host).toBe(false);
+    expect((await state(game.tokens[2])).me.host).toBe(true);
+  });
+
+  it('only lets a moderator hand over the room between games', async () => {
+    const game = await room(['Mod', 'Ben', 'Cy', 'Dev', 'Esha'], true);
+    await host(game.tokens[0], 'start');
+    await fails('mafia_host($1, $2, $3)', [game.tokens[0], 'transfer', '{"seat": 2}'], 'game_running');
+    await database.exec('reset role');
+    await database.query(`update public.mafia_rooms set phase = 'over', winner = 'town', deadline = null where code = $1`, [game.code]);
+    await database.exec('set role anon');
+    await host(game.tokens[0], 'transfer', { seat: 2 });
+    const next = await host(game.tokens[1], 'rematch');
+    expect(next.phase).toBe('lobby');
+    const started = await host(game.tokens[1], 'start');
+    expect(started.me.role).toBe('moderator');
+    expect(started.players.filter((p) => p.role === 'moderator').map((p) => p.seat)).toEqual([2]);
   });
 
   it('passes the host on when they leave the lobby and closes empty rooms', async () => {

@@ -177,8 +177,8 @@ try {
       const party = page.locator('.party-card');
       assert.equal(await party.getAttribute('href'), 'mafia/', 'hub: Play with friends banner links to Mafia');
       const box = await party.boundingBox();
-      const lastCard = await page.locator('.grid a.card').last().boundingBox();
-      assert(box.y >= lastCard.y + lastCard.height, 'hub: party banner sits below the grid');
+      const firstCard = await page.locator('.grid a.card').first().boundingBox();
+      assert(box.y + box.height <= firstCard.y, 'hub: Mafia is featured above the grid');
       await party.click();
       await page.waitForURL(`${base}/mafia/`);
       errors.length = 0; // the hub's own offline auth bail-out is not Mafia's concern

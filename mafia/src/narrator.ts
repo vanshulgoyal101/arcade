@@ -1,6 +1,6 @@
-// Narration for each phase change. The same lines are spoken by the browser's
-// built-in voice (when the player leaves the narrator on) and shown on screen,
-// and a human moderator reads them aloud from their script card.
+// Narration for each phase change. The script is shown on screen (and read
+// aloud by a human moderator); the app narrator plays matching pre-rendered
+// neural-voice clips that never contain player names.
 import type { LogEntry, Player, View } from './api';
 
 export const ROLE_INFO = {
@@ -54,6 +54,40 @@ export function phaseScript(view: View): string {
   }
 }
 
+/** Pre-rendered narrator clips in /mafia/voice (see scripts/mafia-voice.py). */
+export const CLIPS = [
+  'night-first', 'night', 'morning-death', 'morning-saved', 'morning-quiet', 'discuss', 'vote',
+  'lynch', 'novote', 'role-mafia', 'role-doctor', 'role-detective', 'role-villager', 'town-wins', 'mafia-wins',
+] as const;
+export type Clip = (typeof CLIPS)[number];
+
+const roleClip = (role: string | null): Clip[] =>
+  role && ['mafia', 'doctor', 'detective', 'villager'].includes(role) ? [`role-${role}` as Clip] : [];
+
+/** What the narrator says on entering the room's current phase. Names stay on screen, never in audio. */
+export function phaseClips(view: View): Clip[] {
+  const verdictOf = (round: number) => last(view.log.filter((l) => l.round === round && (l.kind === 'lynch' || l.kind === 'novote')));
+  const verdictClips = (entry: LogEntry | undefined): Clip[] =>
+    !entry ? [] : entry.kind === 'novote' ? ['novote'] : ['lynch', ...roleClip(entry.role)];
+  switch (view.phase) {
+    case 'night':
+      return view.round <= 1 ? ['night-first'] : [...verdictClips(verdictOf(view.round - 1)), 'night'];
+    case 'day': {
+      const night = last(view.log.filter((l) => l.round === view.round && ['death', 'saved', 'quiet'].includes(l.kind)));
+      const morning: Clip[] = !night ? [] : night.kind === 'death' ? ['morning-death', ...roleClip(night.role)]
+        : night.kind === 'saved' ? ['morning-saved'] : ['morning-quiet'];
+      return [...morning, 'discuss'];
+    }
+    case 'vote': return ['vote'];
+    case 'over': {
+      const final = last(view.log.filter((l) => l.round === view.round && ['death', 'lynch'].includes(l.kind)));
+      const lead: Clip[] = !final ? [] : final.kind === 'lynch' ? ['lynch', ...roleClip(final.role)] : ['morning-death', ...roleClip(final.role)];
+      return [...lead, view.winner === 'mafia' ? 'mafia-wins' : 'town-wins'];
+    }
+    default: return [];
+  }
+}
+
 const VOICE_KEY = 'mafia.voice';
 
 /** Spoken narration is on by default, except where a human moderator reads the script. */
@@ -65,24 +99,67 @@ export function voiceEnabled(moderated = false): boolean {
 
 export function setVoiceEnabled(on: boolean): void {
   try { localStorage.setItem(VOICE_KEY, on ? 'on' : 'off'); } catch { /* ignore */ }
-  if (!on && canSpeak()) speechSynthesis.cancel();
+  if (!on) stopVoice();
 }
 
 export function canSpeak(): boolean {
-  return typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
+  return typeof Audio !== 'undefined';
 }
 
-export function speak(line: string, moderated = false): void {
-  if (!line || !canSpeak() || !voiceEnabled(moderated)) return;
-  try {
-    speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(line);
-    utterance.rate = 0.95;
-    utterance.pitch = 0.9;
-    const voices = speechSynthesis.getVoices();
-    const english = voices.find((v) => /^en(-|_)(GB|US|IN)/i.test(v.lang) && /natural|premium|enhanced|google/i.test(v.name))
-      ?? voices.find((v) => /^en/i.test(v.lang));
-    if (english) utterance.voice = english;
-    speechSynthesis.speak(utterance);
-  } catch { /* narration is optional */ }
+const clipUrl = (clip: Clip) => `/mafia/voice/${clip}.m4a`;
+let player: HTMLAudioElement | null = null;
+let queue: Clip[] = [];
+let unlocked = false;
+
+function audio(): HTMLAudioElement {
+  if (!player) {
+    player = new Audio();
+    player.preload = 'auto';
+    player.addEventListener('ended', () => { setTimeout(playNext, 220); });
+    player.addEventListener('error', () => playNext());
+  }
+  return player;
+}
+
+function playNext(): void {
+  const next = queue.shift();
+  if (!next) return;
+  const el = audio();
+  el.muted = false;
+  el.src = clipUrl(next);
+  el.play()?.catch?.(() => { queue = []; });
+}
+
+/**
+ * Mobile browsers only let a page start audio from a tap. The first tap anywhere
+ * plays a muted clip on the shared element, which unlocks it for later phases.
+ */
+export function unlockVoice(): void {
+  if (unlocked || !canSpeak()) return;
+  unlocked = true;
+  const el = audio();
+  if (!el.paused) return;
+  el.muted = true;
+  el.src = clipUrl('role-mafia');
+  el.play()?.then?.(() => { if (el.muted) { el.pause(); el.muted = false; } }, () => { unlocked = false; el.muted = false; });
+}
+
+/** Warms the HTTP cache so the first narration starts instantly. */
+export function preloadVoice(): void {
+  if (!canSpeak()) return;
+  for (const clip of CLIPS) {
+    try { void fetch(clipUrl(clip), { priority: 'low' } as RequestInit).catch(() => {}); } catch { /* ignore */ }
+  }
+}
+
+export function stopVoice(): void {
+  queue = [];
+  if (player) { player.pause(); player.removeAttribute('src'); }
+}
+
+export function speak(clips: Clip[], moderated = false): void {
+  if (!clips.length || !canSpeak() || !voiceEnabled(moderated)) return;
+  stopVoice();
+  queue = [...clips];
+  playNext();
 }

@@ -164,7 +164,8 @@ begin
     into mafia_alive, town_alive
     from public.mafia_players where room = r.id and alive;
   if mafia_alive = 0 or mafia_alive >= town_alive then
-    update public.mafia_rooms set phase = 'over', deadline = null,
+    -- A vote already moved the room to the next round; the game ends in the round it was decided.
+    update public.mafia_rooms set phase = 'over', deadline = null, round = r.round,
       winner = case when mafia_alive = 0 then 'town' else 'mafia' end
       where id = r.id;
     insert into public.mafia_log (room, round, kind, role)
@@ -414,10 +415,27 @@ begin
     delete from public.mafia_actions where room = r.id;
     delete from public.mafia_log where room = r.id;
     update public.mafia_rooms set phase = 'lobby', round = 0, winner = null, deadline = null where id = r.id;
+  elsif p_command = 'transfer' then
+    -- Mid-game the moderator's seat is the host's, so a moderated room can only
+    -- change hands between games.
+    if r.moderated and r.phase not in ('lobby', 'over') then
+      raise exception 'game_running' using errcode = '55000';
+    end if;
+    if (p_arg->>'seat')::integer is null or (p_arg->>'seat')::integer = me.seat or not exists (
+      select 1 from public.mafia_players where room = r.id and seat = (p_arg->>'seat')::integer
+    ) then
+      raise exception 'bad_target' using errcode = '22023';
+    end if;
+    update public.mafia_players set is_host = (seat = (p_arg->>'seat')::integer) where room = r.id;
   elsif p_command = 'advance' then
     -- The host may end discussion early; a moderator may move any phase on.
     if not (r.phase = 'day' or (r.moderated and r.phase in ('night', 'vote'))) then
       raise exception 'cannot_advance' using errcode = '55000';
+    end if;
+    -- The click names the phase it meant to end, so a late tap cannot skip the next one.
+    if (p_arg ? 'phase' and p_arg->>'phase' is distinct from r.phase)
+       or (p_arg ? 'round' and (p_arg->>'round')::integer is distinct from r.round) then
+      raise exception 'phase_closed' using errcode = '55000';
     end if;
     perform public.mafia_step(r.id);
     return public.mafia_view(p_token);
