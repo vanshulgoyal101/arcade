@@ -67,6 +67,27 @@ describe('shared/layout side rails', () => {
     expect(localStorage.getItem('arcade.recent-game')).toBe('echo');
   });
 
+  it('keeps secondary information collapsed on desktop and preserves reader choices on resize', () => {
+    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1440);
+    const app = document.getElementById('app')!;
+    vi.spyOn(app, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 540, 800));
+    try {
+      mountRails('wordle', [['Enter', 'Submit']]);
+      expect(document.body.classList.contains('rails-on')).toBe(true);
+      for (const selector of ['.about details', '.rail-controls', '.rail-more']) {
+        expect(document.querySelector<HTMLDetailsElement>(selector)!.open).toBe(false);
+      }
+      const about = document.querySelector<HTMLDetailsElement>('.about details')!;
+      about.open = true;
+      width.mockReturnValue(1024);
+      dispatchEvent(new Event('resize'));
+      expect(document.body.classList.contains('rails-on')).toBe(false);
+      expect(about.open).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('prefetches an in-game rail destination once on intent', () => {
     mountRails('echo');
     const link = document.querySelector<HTMLAnchorElement>('.rail-game')!;
@@ -75,6 +96,26 @@ describe('shared/layout side rails', () => {
     const prefetches = document.querySelectorAll('link[rel="prefetch"]');
     expect(prefetches).toHaveLength(1);
     expect(prefetches[0].getAttribute('href')).toBe(link.getAttribute('href'));
+  });
+
+  it('keeps panel keyboard interaction away from game shortcuts without cancelling native actions', () => {
+    mountRails('wordle');
+    const shortcut = vi.fn();
+    window.addEventListener('keydown', shortcut);
+    try {
+      for (const selector of ['.about summary', '.rail-more summary', '.rail-board .rail-all']) {
+        const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+        document.querySelector(selector)!.dispatchEvent(key);
+        expect(key.defaultPrevented).toBe(false);
+      }
+      expect(shortcut).not.toHaveBeenCalled();
+      document.querySelector('.rail-more summary')!.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', bubbles: true,
+      }));
+      expect(shortcut).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener('keydown', shortcut);
+    }
   });
 
   it('only links to games that exist in the repo', () => {
@@ -147,5 +188,19 @@ describe('shared/layout side rails', () => {
     const mine = box.querySelector('.rail-mine')!;
     expect(mine.querySelector('.rail-rank')!.textContent).toBe('42');
     expect(box.textContent).not.toContain('No scores yet');
+  });
+
+  it.each([false, true])('previews five players and expands the rest when it includes the player: %s', you => {
+    const top = Array.from({ length: 10 }, (_, i) => ({
+      name: `Player ${i + 1}`, avatar: null, best: 100 - i, rank: i + 1, you: you && i === 7,
+    }));
+    const box = document.createElement('div');
+    box.innerHTML = boardHtml({ top, mine: you ? top[7] : null, signedIn: you }, 'pts');
+    expect(box.querySelectorAll(':scope > .rail-board-list > li')).toHaveLength(5);
+    const extra = box.querySelector<HTMLDetailsElement>('.rail-board-extra')!;
+    expect(extra.open).toBe(you);
+    expect(extra.querySelectorAll('li')).toHaveLength(5);
+    expect(extra.querySelector('summary')!.textContent).toBe('View all top 10');
+    expect(box.querySelectorAll('.is-you')).toHaveLength(you ? 1 : 0);
   });
 });

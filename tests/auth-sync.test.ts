@@ -135,7 +135,7 @@ function onUserHarness(options: {
     'localStorage', 'OWNER_KEY', 'currentUser', 'syncedFor', 'pendingSignIn', 'profile', 'MIGRATION_KEY',
     `let authVersion = 0;
     const closeProfile = () => {};
-    const closeLeaderboard = () => {};
+    const lbOverlay = null;
     ${between('async function onUser', 'async function signIn')} return {
       onUser,
       getSyncedFor: () => syncedFor,
@@ -482,6 +482,46 @@ describe('hub profile sync', () => {
 });
 
 describe('complete hub module boot', () => {
+  it.each([null, { id: 'user-a', user_metadata: {} }])('keeps a deep-linked board open after session initialization: %j', async user => {
+    const dom = new JSDOM(
+      '<div id="account"></div><button id="lbBtn"></button><div id="lbOverlay"><div id="lbBody"></div></div>',
+      { url: 'https://arcade.test/#leaderboard=wordle', runScripts: 'outside-only' },
+    );
+    let callback!: (event: string, session: unknown) => void;
+    const rpc = vi.fn(async (name: string) => ({
+      data: name === 'arcade_leaderboard' ? { wordle: { top: [] } } : [],
+      error: null,
+    }));
+    const backend = {
+      auth: { onAuthStateChange: (listener: typeof callback) => { callback = listener; } },
+      from: () => ({ select: () => ({ eq: () => ({
+        maybeSingle: async () => ({ data: { display_name: 'Player', avatar: 'a:fox' }, error: null }),
+      }) }) }),
+      rpc,
+    };
+    Object.defineProperty(dom.window.HTMLElement.prototype, 'scrollIntoView', { value: vi.fn() });
+    Object.defineProperty(dom.window, 'sdk', { value: { createClient: () => backend } });
+    const executable = source
+      .replace(/import \{ gameIcon, gameName, GAME_ORDER \} from '[^']+';/, `const gameIcon = () => ""; const gameName = (slug) => slug; const GAME_ORDER = ${JSON.stringify(GAME_ORDER)};`)
+      .replace(/await import\('\/assets\/vendor\/supabase.js'\)/, 'await Promise.resolve(globalThis.sdk)');
+    try {
+      await dom.window.eval(`(async () => { ${executable} })()`);
+      callback('INITIAL_SESSION', user ? { user } : null);
+      await new Promise(resolve => dom.window.setTimeout(resolve, 20));
+      expect(dom.window.document.querySelector('#lbOverlay')?.classList.contains('show')).toBe(true);
+      expect(dom.window.document.querySelector<HTMLDetailsElement>('[data-game="wordle"]')?.open).toBe(true);
+      expect(rpc).toHaveBeenCalledWith('arcade_leaderboard', { p_games: ['wordle'], p_limit: 50 });
+      if (user) {
+        callback('SIGNED_OUT', null);
+        await new Promise(resolve => dom.window.setTimeout(resolve, 20));
+        expect(dom.window.document.querySelector('#lbOverlay')?.classList.contains('show')).toBe(true);
+        expect(dom.window.document.querySelector<HTMLDetailsElement>('[data-game="wordle"]')?.open).toBe(true);
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
+
   it('returns from the auth callback before starting SDK-dependent sync', async () => {
     const dom = new JSDOM('<div id="account"></div><button id="lbBtn"></button>', {
       url: 'https://arcade.test/', runScripts: 'outside-only',

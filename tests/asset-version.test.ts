@@ -12,7 +12,7 @@ const VERSIONED = [
   { file: 'assets/style.css', version: 15, digest: 'e626e56c85a4d3a6' },
   { file: 'assets/catalog.js', version: 4, digest: '8044b68fff7e0203' },
   { file: 'assets/register-sw.js', version: 2, digest: 'b4bad402ce152fea' },
-  { file: 'assets/auth.js', version: 31, digest: 'd87465549a62a3a9' },
+  { file: 'assets/auth.js', version: 32, digest: 'b71eaa8853a79457' },
   { file: 'assets/analytics.js', version: 4, digest: 'c2aba89b64a57c82' },
 ] as const;
 

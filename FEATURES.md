@@ -37,9 +37,10 @@ hub, its ItemList, and its public leaderboard contain ten games.
   Best-score badges refresh on return navigation; the most recently played game
   gets a non-reordering Continue badge.
 - Optional Google sign-in, editable profile/avatars, cloud backup and restoration.
-- Desktop/tablet side rails on every game: pinned how-to-play, per-game top-ten
-  leaderboard with the player's own rank, keyboard shortcuts, and a "More games"
-  list showing local bests. Intent-based prefetching warms hovered, focused, or
+- Quiet desktop/tablet side rails on every game: a top-five leaderboard preview
+  expands to ten, with the player's own rank and a full top-50 game board link.
+  How-to-play, keyboard shortcuts, and "More games" are expandable rather than
+  competing with the game. Intent-based prefetching warms hovered, focused, or
   touched destinations without spending data on every game. The hub grid widens
   to four or five columns.
 - Persistent retry queue, monotonic headline scores, competition-style tied ranks,

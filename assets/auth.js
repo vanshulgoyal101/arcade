@@ -410,14 +410,16 @@ function openProfile() {
 function closeProfile() { pfOverlay?.classList.remove('show'); }
 
 async function onUser(user) {
-  if (currentUser?.id !== user?.id) {
+  const accountChanged = currentUser?.id !== user?.id;
+  if (accountChanged) {
     authVersion++;
     profile = null;
     syncedFor = null;
     closeProfile();
-    closeLeaderboard();
   }
   currentUser = user;
+  // Session restoration must refresh an open deep link, not dismiss it.
+  if (accountChanged && lbOverlay?.classList.contains('show')) loadLeaderboard(leaderboardFocus);
   const version = authVersion;
   const isCurrent = () => version === authVersion && currentUser?.id === user?.id;
   if (!user) {
@@ -518,6 +520,7 @@ async function signOut() {
 
 // ---- leaderboard ----
 let leaderboardRequest = 0;
+let leaderboardFocus = null;
 async function loadLeaderboard(focus = null) {
   if (!lbBody) return;
   const request = ++leaderboardRequest;
@@ -525,16 +528,15 @@ async function loadLeaderboard(focus = null) {
   lbBody.innerHTML = '<p class="lb-loading">Loading…</p>';
   try {
     const uid = currentUser?.id || null;
-    // One round trip: the server returns every game's top 5 plus my own rank,
-    // instead of ~20 separate REST calls that the browser throttles to 6 at a time.
+    const games = focus ? BOARD_GAMES.filter((g) => g.slug === focus) : BOARD_GAMES;
     const { data, error } = await supabase.rpc('arcade_leaderboard', {
-      p_games: BOARD_GAMES.map((g) => g.slug),
-      p_limit: 5,
+      p_games: games.map((g) => g.slug),
+      p_limit: focus ? 50 : 5,
     });
     if (request !== leaderboardRequest || version !== authVersion) return;
     if (error) throw error;
     const board = data || {};
-    lbBody.innerHTML = BOARD_GAMES
+    lbBody.innerHTML = games
       .map((g) => {
         const info = board[g.slug] || {};
         const rows = info.top || [];
@@ -589,6 +591,11 @@ async function loadLeaderboard(focus = null) {
 
 function openLeaderboard(focus = null) {
   if (!lbOverlay) return;
+  leaderboardFocus = focus;
+  const subtitle = lbOverlay.querySelector('.lb-sub');
+  if (subtitle) subtitle.textContent = focus
+    ? `${gameName(focus)} · Top 50 and your rank.`
+    : 'Top scores from signed-in players.';
   lbOverlay.classList.add('show');
   loadLeaderboard(focus);
 }

@@ -47,7 +47,7 @@ const RAIL_UNITS: Record<string, string> = {
 export type Controls = ReadonlyArray<readonly [keys: string, action: string]>;
 
 const GAP = 32; // space between the game column and a rail
-const RAIL_MIN = 220; // narrowest rail worth showing
+const RAIL_MIN = 280; // leave room for player names beside scores
 const RECENT_GAME_KEY = 'arcade.recent-game';
 
 function escapeHtml(s: string): string {
@@ -68,21 +68,21 @@ function railHtml(current: string, controls: Controls): string {
     })
     .join('');
   const keys = controls.length
-    ? `<section class="rail-card rail-controls" aria-labelledby="rail-controls-title">` +
-      `<h2 id="rail-controls-title">Keyboard</h2><dl>` +
+    ? `<details class="rail-card rail-controls">` +
+      `<summary>Keyboard shortcuts</summary><dl>` +
       controls.map(([k, action]) =>
         `<div><dt>${k.split(' / ').map((key) => `<kbd>${escapeHtml(key)}</kbd>`).join('<span class="rail-or">/</span>')}</dt>` +
         `<dd>${escapeHtml(action)}</dd></div>`).join('') +
-      `</dl></section>`
+      `</dl></details>`
     : '';
   return (
     `<section class="rail-card rail-board" aria-labelledby="rail-board-title" aria-busy="true" hidden>` +
     `<h2 id="rail-board-title">Top players</h2><div class="rail-board-body"></div>` +
     `<a class="rail-all" href="/#leaderboard${RAIL_GAMES.some((g) => g.slug === current) ? `=${current}` : ''}">Full leaderboard →</a></section>` +
     keys +
-    `<nav class="rail-card rail-more" aria-labelledby="rail-more-title">` +
-    `<h2 id="rail-more-title">More games</h2><ul>${games}</ul>` +
-    `<a class="rail-all" href="/">All games &amp; leaderboard →</a></nav>`
+    `<details class="rail-card rail-more">` +
+    `<summary>More games</summary><nav aria-label="More games"><ul>${games}</ul>` +
+    `<a class="rail-all" href="/">All games &amp; leaderboard →</a></nav></details>`
   );
 }
 
@@ -114,15 +114,22 @@ function boardRowHtml(row: BoardRow, unit: string, extra = ''): string {
 }
 
 export function boardHtml(board: GameBoard, unit: string): string {
-  const rows = board.top.map((r) => boardRowHtml(r, unit)).join('');
+  const rows = board.top.slice(0, 5).map((r) => boardRowHtml(r, unit)).join('');
+  const rest = board.top.slice(5);
+  const expanded = rest.length
+    ? `<details class="rail-board-extra"${rest.some((r) => r.you) ? ' open' : ''}>` +
+      `<summary>View all top ${board.top.length}</summary>` +
+      `<ol class="rail-board-list" start="6">${rest.map((r) => boardRowHtml(r, unit)).join('')}</ol></details>`
+    : '';
   const inTop = board.top.some((r) => r.you);
   const mine = board.mine && !inTop ? boardRowHtml(board.mine, unit, ' rail-mine') : '';
   const list = rows
-    ? `<ol class="rail-board-list">${rows}${mine}</ol>`
+    ? `<ol class="rail-board-list">${rows}</ol>${expanded}` +
+      (mine ? `<ol class="rail-board-list">${mine}</ol>` : '')
     : '<p class="rail-board-note">No scores yet — be the first!</p>';
   const cta = board.signedIn
     ? board.mine ? '' : '<p class="rail-board-note">Finish a run to get on the board.</p>'
-    : '<p class="rail-board-note">Sign in to save your best and join the board. ' +
+    : '<p class="rail-board-note">Save your best. Join the board. ' +
       '<button type="button" class="rail-signin">Sign in</button></p>';
   return list + cta;
 }
@@ -191,13 +198,18 @@ export function mountRails(current: string, controls: Controls = [], opts: { tou
   const app = document.getElementById('app');
   if (!app) return;
   const about = document.querySelector<HTMLElement>('body > .about');
-  const details = about?.querySelector('details') ?? null;
 
   const rail = document.createElement('aside');
   rail.className = 'rail';
   rail.setAttribute('aria-label', 'More from Tiny Arcade');
   rail.innerHTML = railHtml(current, controls);
   (about ?? app).after(rail);
+  // Game-wide shortcuts must not consume native disclosure/link activation.
+  for (const panel of [rail, about]) {
+    panel?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') event.stopPropagation();
+    });
+  }
   try { mountBoard(rail, current); } catch { /* the board is optional */ }
   try { localStorage.setItem(RECENT_GAME_KEY, current); } catch { /* optional convenience */ }
 
@@ -220,23 +232,18 @@ export function mountRails(current: string, controls: Controls = [], opts: { tou
     link.addEventListener('touchstart', () => warm(link), { once: true, passive: true });
   });
 
-  // Remember whether the reader opened/closed About themselves, so switching
-  // into wide mode only auto-opens it when they haven't expressed a choice.
-  let userToggled = false;
-  details?.querySelector('summary')?.addEventListener('click', () => { userToggled = true; });
-
   const touchQuery = typeof matchMedia === 'function' ? matchMedia('(any-pointer: coarse)') : null;
   let wide: boolean | null = null;
   const place = (): void => {
     const width = app.getBoundingClientRect().width;
     const side = (document.documentElement.clientWidth - width) / 2 - GAP;
-    const next = side >= RAIL_MIN && !(opts.touchGutters && touchQuery?.matches);
+    const railWidth = Math.min(side - 16, 320);
+    const next = railWidth >= RAIL_MIN && !(opts.touchGutters && touchQuery?.matches);
     document.body.style.setProperty('--rail-inset', `${Math.round(width / 2 + GAP)}px`);
-    document.body.style.setProperty('--rail-width', `${Math.round(Math.min(side - 16, 320))}px`);
+    document.body.style.setProperty('--rail-width', `${Math.round(Math.max(0, railWidth))}px`);
     if (next === wide) return;
     wide = next;
     document.body.classList.toggle('rails-on', next);
-    if (details && !userToggled) details.open = next;
   };
   place();
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(place).observe(app);

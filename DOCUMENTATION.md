@@ -103,8 +103,11 @@ meta Content-Security-Policy (inline scripts are allowed by hash). Run
 Every game's `main.ts` ends with `mountRails(slug, controls)` from
 [shared/layout.ts](shared/layout.ts). On wide screens it pins the About section
 to the left gutter and a rail (top players, keyboard controls, more games) to the
-right; below about 1000px the rail flows under the game. Pass keyboard controls
-as `[keys, action]` pairs with alternatives separated by " / ".
+right; when each gutter cannot fit a readable 280px panel (about 1200px overall),
+the rail flows under the game. About, keyboard shortcuts,
+and game discovery start collapsed at every viewport and preserve the reader's
+choice on resize. The right rail uses one shared surface with quiet dividers.
+Pass keyboard controls as `[keys, action]` pairs with alternatives separated by " / ".
 
 The plain hub assets use explicit query versions. When changing one, update its
 importers and the digest in [tests/asset-version.test.ts](tests/asset-version.test.ts).
@@ -218,10 +221,13 @@ row and full game blob have private read boundaries. Only Google profile photo
 URLs are accepted as remote avatars (see `arcade_safe_avatar` in
 [SECURITY.md](SECURITY.md)); those hosts can still receive ordinary image requests.
 
-Each game page shows that game's top ten (plus the player's own rank) in its side
-rail through the same `arcade_leaderboard` RPC as the hub. `shared/cloud.ts`
+Each game page previews five players with an expandable top ten (plus the player's
+own rank) through the same `arcade_leaderboard` RPC as the hub. The expansion opens
+automatically if it contains the player's row. `shared/cloud.ts`
 fires `arcade:score-saved` after a successful submit so the board refreshes, and
-the rail's "Full leaderboard" link opens the hub at `/#leaderboard=<slug>`.
+the rail's "Full leaderboard" link opens that game's top 50 and the player's rank
+on the hub at `/#leaderboard=<slug>`. Session restoration refreshes an open board
+without dismissing it or losing the selected game.
 
 ## 6. Database Operations
 

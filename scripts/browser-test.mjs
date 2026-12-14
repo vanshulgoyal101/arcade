@@ -32,6 +32,69 @@ const base = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
   browser = await chromium.launch();
+  for (const width of [1440, 1024, 390, 320]) {
+    for (const signedIn of [false, true]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
+      await context.addInitScript(() => localStorage.setItem('arcade.analytics.disabled', '1'));
+      const rows = Array.from({ length: 50 }, (_, i) => ({
+        rank: i + 1, best: 100 - i, display_name: `Player ${i + 1}`, user_id: `player-${i}`, avatar_url: 'a:fox',
+      }));
+      await context.route('**/rest/v1/rpc/arcade_leaderboard', route => route.fulfill({
+        json: { wordle: { top: rows.slice(0, 10) } },
+      }));
+      await context.route('**/assets/vendor/supabase.js', route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `export function createClient() { return {
+          auth: {
+            onAuthStateChange: callback => {
+              setTimeout(() => callback('INITIAL_SESSION', ${signedIn ? "{ user: { id: 'browser-player', user_metadata: {} } }" : 'null'}), 100);
+            }
+          },
+          from: () => ({ select: () => ({ eq: () => ({
+            maybeSingle: async () => ({ data: { display_name: 'Browser Player', avatar: 'a:fox' }, error: null })
+          }) }) }),
+          rpc: async (name, args) => ({ data: name === 'arcade_leaderboard'
+            ? Object.fromEntries(args.p_games.map(slug => [slug, { top: ${JSON.stringify(rows)}.slice(0, args.p_limit) }]))
+            : [], error: null })
+        }; }`,
+      }));
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(`${base}/wordle/`, { waitUntil: 'networkidle' });
+      await page.locator('.rail-board:not([hidden])').waitFor();
+      assert.equal(await page.locator('.rail-board-list li:visible').count(), 5);
+      assert.equal(await page.locator('.about details').evaluate(el => el.open), false);
+      assert.equal(await page.locator('.rail-more').evaluate(el => el.open), false);
+      assert.equal(await page.locator('.rail-controls').evaluate(el => el.open), false);
+      const board = await page.locator('#app').boundingBox();
+      const rail = await page.locator('.rail').boundingBox();
+      if (await page.locator('body').evaluate(el => el.classList.contains('rails-on'))) {
+        assert(rail.x >= board.x + board.width + 16, 'rail must not overlap gameplay');
+        assert(rail.width >= 280, 'side rails must have room for readable player names');
+      } else {
+        assert(rail.y >= board.y + board.height, 'rail must follow gameplay');
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      assert.equal(await page.locator('.rail-who').first().evaluate(el => el.scrollWidth > el.clientWidth), false, 'short player names must fit');
+      if (artifacts && !signedIn) await page.screenshot({ path: resolve(artifacts, `compact-rails-${width}.png`), fullPage: true });
+      await page.locator('.rail-board-extra > summary').focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('.rail-board-list li:visible').count(), 10);
+      await page.locator('.rail-board .rail-all').click();
+      await page.waitForURL(`${base}/`);
+      if (signedIn) await page.locator('#profileBtn').waitFor();
+      await page.locator('#lbOverlay.show .lb-game[open][data-game="wordle"]').waitFor();
+      assert.equal(await page.locator('#lbBody li:visible').count(), 50);
+      await page.locator('#lbClose').click();
+      await page.locator('#lbBtn').click();
+      await page.locator('.lb-game').last().waitFor();
+      assert.equal(await page.locator('.lb-game').count(), 10, 'hub button still opens every game');
+      assert.deepEqual(errors, [], 'rail-to-hub navigation must not cause runtime errors');
+      console.log(`PASS compact rails ${width}px ${signedIn ? 'signed in' : 'guest'}: preview, keyboard expansion, full board navigation`);
+      await context.close();
+    }
+  }
   for (const width of [1280, 390, 320]) await verifyResultCycles(browser, base, games, width, artifacts);
   for (const width of [1280, 390, 320]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
@@ -121,12 +184,16 @@ try {
         const context = canvas.getContext('2d');
         return context && !context.getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0);
       })), false, `${game}: blank canvas`);
-      // Wide screens pin About open in the side rail; a click must still toggle it.
+      // Secondary help stays quiet until requested, at every viewport.
       const aboutOpen = await page.locator('.about details').getAttribute('open') !== null;
-      assert.equal(aboutOpen, await page.evaluate(() => document.body.classList.contains('rails-on')), `${game}: About should start open only with side rails`);
+      assert.equal(aboutOpen, false, `${game}: About should start collapsed`);
       await page.locator('.about summary').click();
       assert.equal(await page.locator('.about details').getAttribute('open') !== null, !aboutOpen, `${game}: About did not toggle`);
       assert.equal(await page.locator('.rail .rail-game').count() > 0, true, `${game}: missing More games rail`);
+      assert.equal(await page.locator('.rail-more').evaluate(el => el.open), false, `${game}: discovery starts collapsed`);
+      await page.locator('.rail-more > summary').click();
+      assert.equal(await page.locator('.rail-game').first().isVisible(), true, `${game}: discovery expands`);
+      await page.locator('.rail-more > summary').evaluate(el => el.blur());
       if (game === '2048') {
         const before = await page.locator('#board').innerHTML();
         for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown']) await page.keyboard.press(key, { delay: 200 });
