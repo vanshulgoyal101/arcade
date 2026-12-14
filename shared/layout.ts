@@ -49,6 +49,7 @@ export type Controls = ReadonlyArray<readonly [keys: string, action: string]>;
 const GAP = 32; // space between the game column and a rail
 const RAIL_MIN = 280; // leave room for player names beside scores
 const RECENT_GAME_KEY = 'arcade.recent-game';
+const ABOUT_CLOSED_KEY = 'arcade.about-closed';
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -232,6 +233,22 @@ export function mountRails(current: string, controls: Controls = [], opts: { tou
     link.addEventListener('touchstart', () => warm(link), { once: true, passive: true });
   });
 
+  // On wide screens "How to play" fills the left gutter as an open panel, unless
+  // the player has closed it before. Narrow layouts keep it collapsed below.
+  const aboutDetails = about?.querySelector('details') ?? null;
+  let aboutClosed = false;
+  try { aboutClosed = localStorage.getItem(ABOUT_CLOSED_KEY) === '1'; } catch { /* optional */ }
+  let aboutTouched = false;
+  aboutDetails?.querySelector('summary')?.addEventListener('click', () => {
+    aboutTouched = true;
+    if (!document.body.classList.contains('rails-on')) return;
+    const closing = aboutDetails.open;
+    try {
+      if (closing) localStorage.setItem(ABOUT_CLOSED_KEY, '1');
+      else localStorage.removeItem(ABOUT_CLOSED_KEY);
+    } catch { /* optional */ }
+  });
+
   const touchQuery = typeof matchMedia === 'function' ? matchMedia('(any-pointer: coarse)') : null;
   let wide: boolean | null = null;
   const place = (): void => {
@@ -241,9 +258,12 @@ export function mountRails(current: string, controls: Controls = [], opts: { tou
     const next = railWidth >= RAIL_MIN && !(opts.touchGutters && touchQuery?.matches);
     document.body.style.setProperty('--rail-inset', `${Math.round(width / 2 + GAP)}px`);
     document.body.style.setProperty('--rail-width', `${Math.round(Math.max(0, railWidth))}px`);
+    const topbar = app.querySelector('.topbar');
+    if (topbar) document.body.style.setProperty('--rail-top', `${Math.max(16, Math.round(topbar.getBoundingClientRect().top + scrollY))}px`);
     if (next === wide) return;
     wide = next;
     document.body.classList.toggle('rails-on', next);
+    if (aboutDetails && !aboutTouched && !aboutClosed) aboutDetails.open = next;
   };
   place();
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(place).observe(app);

@@ -45,7 +45,7 @@
 
   <!-- CSS wins the critical-path race; auth is warmed immediately afterwards. -->
   <link rel="preconnect" href="https://tmngedsmgcgbkbkmsnsw.supabase.co" crossorigin />
-  <link rel="stylesheet" href="assets/style.css?v=15" />
+  <link rel="stylesheet" href="assets/style.css?v=16" />
   <link rel="modulepreload" href="/assets/vendor/supabase.js" />
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png" />
   <link rel="manifest" href="/site.webmanifest" />
@@ -112,7 +112,7 @@
 <body class="hub">
   <header class="hub-head">
     <h1 class="logo">TINY&nbsp;ARCADE</h1>
-    <p class="tagline">Ten tiny games. One more round. Just one more.</p>
+    <p class="tagline">Ten tiny games. Just one more round.</p>
     <div class="theme-switch">
       <button type="button" id="randomBtn" class="theme-btn"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" style="vertical-align:-2px" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="#facc15" stroke="none"/><circle cx="15.5" cy="8.5" r="1" fill="#f472b6" stroke="none"/><circle cx="12" cy="12" r="1" fill="#22d3ee" stroke="none"/><circle cx="8.5" cy="15.5" r="1" fill="#34d399" stroke="none"/><circle cx="15.5" cy="15.5" r="1" fill="#a78bfa" stroke="none"/></svg> Random</button>
       <button type="button" id="lbBtn" class="theme-btn"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;color:#facc15" aria-hidden="true"><path d="M7 4h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V4z"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 13v3.2M9 19.5h6"/></svg> Leaderboard</button>
@@ -124,71 +124,71 @@
     <a class="card" data-game="hue-hunt" href="hue-hunt/">
       <div class="card-art"><img src="assets/art/hue-hunt.svg" alt="" decoding="async" loading="eager" fetchpriority="high" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg></span></div>
       <h2>Hue Hunt</h2>
-      <p>One tile is a slightly different shade. Spot it fast to build a combo multiplier, climb the levels, and beat your high score. With sound &amp; juice.</p>
-      <span class="tag">reflex · combo · arcade</span>
+      <p>Find the one tile that's a shade off — fast.</p>
+      <div class="card-foot"><span class="tag">reflex</span></div>
     </a>
 
     <a class="card" data-game="wordle" href="wordle/">
       <div class="card-art"><img src="assets/art/wordle.svg" alt="" decoding="async" loading="eager" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="5.4" height="5.4" rx="1"/><rect x="9.3" y="9" width="5.4" height="5.4" rx="1" fill="currentColor" stroke="none"/><rect x="15.6" y="9" width="5.4" height="5.4" rx="1"/></svg></span></div>
       <h2>Wordle</h2>
-      <p>Guess the hidden five-letter word in six tries. Green is the right spot, yellow is the right letter in the wrong spot. Unlimited rounds — no once-a-day wait.</p>
-      <span class="tag">word · puzzle · unlimited</span>
+      <p>Five letters, six tries, unlimited rounds.</p>
+      <div class="card-foot"><span class="tag">word</span></div>
     </a>
 
     <a class="card" data-game="where" href="where/">
       <div class="card-art"><img src="assets/art/where.svg" alt="" decoding="async" loading="eager" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 21S5.5 15 5.5 10A6.5 6.5 0 0 1 12 3.5 6.5 6.5 0 0 1 18.5 10c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></span></div>
       <h2>Where</h2>
-      <p>Learn the world. Name the country from its flag or capital, pick from four. Countries you miss resurface until they stick.</p>
-      <span class="tag">geography · flags</span>
+      <p>Name the country from its flag or capital.</p>
+      <div class="card-foot"><span class="tag">geography</span></div>
     </a>
 
     <a class="card" data-game="2048" href="2048/">
       <div class="card-art"><img src="assets/art/2048.svg" alt="" decoding="async" loading="eager" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.6"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="13" y="13" width="7.5" height="7.5" rx="1.6"/></svg></span></div>
       <h2>2048</h2>
-      <p>Slide the board, merge matching tiles and chase the 2048 tile. One corner, one plan — the run ends when nothing can move. Then keep going for 4096.</p>
-      <span class="tag">puzzle · numbers · strategy</span>
+      <p>Slide, merge and chase the 2048 tile.</p>
+      <div class="card-foot"><span class="tag">puzzle</span></div>
     </a>
 
     <a class="card" data-game="echo" href="echo/">
       <div class="card-art"><img src="assets/art/echo.svg" alt="" decoding="async" loading="eager" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8.5 8.8a4.6 4.6 0 0 0 0 6.4M15.5 8.8a4.6 4.6 0 0 1 0 6.4M5.3 5.6a9 9 0 0 0 0 12.8M18.7 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></span></div>
       <h2>Echo</h2>
-      <p>Watch the pattern, then repeat it back. It speeds up as it grows. Pick Forgiving or Strict, try 6-pad hard mode, and chase your best.</p>
-      <span class="tag">memory · strict · 6-pad</span>
+      <p>Watch the pattern, then play it back.</p>
+      <div class="card-foot"><span class="tag">memory</span></div>
     </a>
 
     <a class="card" data-game="chromatic" href="chromatic/">
       <div class="card-art"><img src="assets/art/chromatic.svg" alt="" decoding="async" loading="lazy" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2c3.4 4 6.3 7.5 6.3 10.8a6.3 6.3 0 0 1-12.6 0c0-3.3 2.9-6.8 6.3-10.8z"/></svg></span></div>
       <h2>Chromatic</h2>
-      <p>Match the target colour with RGB sliders. Clear round after round in Endless mode as the difficulty climbs — three lives, one high score to chase. Share your best.</p>
-      <span class="tag">endless · colour · puzzle</span>
+      <p>Mix RGB sliders to match the target colour.</p>
+      <div class="card-foot"><span class="tag">colour</span></div>
     </a>
 
     <a class="card" data-game="flash" href="flash/">
       <div class="card-art"><img src="assets/art/flash.svg" alt="" decoding="async" loading="lazy" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" aria-hidden="true"><path d="M13 2 4.5 13.5h5.7L9 22l9.5-12.5h-5.7z"/></svg></span></div>
       <h2>Flash</h2>
-      <p>Train your reading speed. Words flash one at a time; answer a quick comprehension check and Flash adapts — get it right and it speeds you up.</p>
-      <span class="tag">speed reading · adaptive</span>
+      <p>Speed-read flashing words, then prove it.</p>
+      <div class="card-foot"><span class="tag">reading</span></div>
     </a>
 
     <a class="card" data-game="sprint" href="sprint/">
       <div class="card-art"><img src="assets/art/sprint.svg" alt="" decoding="async" loading="lazy" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.2"/><path d="M6.6 10h.01M10 10h.01M13.4 10h.01M16.8 10h.01M6.6 14h10.6"/></svg></span></div>
       <h2>Sprint</h2>
-      <p>A typing test that trains your fingers. Race the clock for 15, 30 or 60 seconds; letters you fumble come back more often. Chase your best wpm.</p>
-      <span class="tag">typing · wpm</span>
+      <p>Race the clock in a 15, 30 or 60s typing test.</p>
+      <div class="card-foot"><span class="tag">typing</span></div>
     </a>
 
     <a class="card" data-game="digit-span" href="digit-span/">
       <div class="card-art"><img src="assets/art/digit-span.svg" alt="" decoding="async" loading="lazy" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9 3.5 6.4 20.5M17.6 3.5 15 20.5M4 9h16M3 15h16"/></svg></span></div>
       <h2>Digit Span</h2>
-      <p>A sequence of digits flashes — type it back. It grows one digit each round. Try Reverse mode to really stretch your working memory.</p>
-      <span class="tag">memory · forward/reverse</span>
+      <p>Remember a growing string of digits.</p>
+      <div class="card-foot"><span class="tag">memory</span></div>
     </a>
 
     <a class="card" data-game="flashmath" href="flashmath/">
       <div class="card-art"><img src="assets/art/flashmath.svg" alt="" decoding="async" loading="lazy" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.4"/><path d="M7.3 8h9.4M7.3 12h9.4M7.3 16h5.6"/></svg></span></div>
       <h2>Flashmath</h2>
-      <p>Beat the clock with mental arithmetic. Every correct answer buys time and builds a combo; the sums get harder the further you go.</p>
-      <span class="tag">mental math · combo</span>
+      <p>Quick-fire mental maths against the clock.</p>
+      <div class="card-foot"><span class="tag">maths</span></div>
     </a>
 
     <!-- Word of the Day is retired from the grid (least played) but still live at
@@ -199,13 +199,13 @@
       <div class="card-art"><img src="assets/art/word.svg" alt="" decoding="async" loading="lazy" width="400" height="220" /><span class="card-emoji"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.6c-2-1.6-5-2.1-8-1.6v14c3-.5 6 0 8 1.6 2-1.6 5-2.1 8-1.6V4c-3-.5-6 0-8 1.6z"/><path d="M12 5.6v14"/></svg></span></div>
       <h2>Word of the Day</h2>
       <p>Grow your vocabulary. Meet an interesting new word each day — meaning, examples, synonyms and origin — then guess the meaning or take the endless quiz.</p>
-      <span class="tag">vocabulary · daily · quiz</span>
+      <div class="card-foot"><span class="tag">vocabulary · daily · quiz</span></div>
     </a>
     -->
   </main>
 
   <footer class="hub-foot">
-    <p>Made for fun. Your scores are saved on this device — sign in to save &amp; sync them.</p>
+    <p>Scores save on this device. Sign in to sync.</p>
     <p class="hub-home">
       <a href="https://vanshul.com">vanshul.com</a> ·
       <a href="https://blog.vanshul.com">Blog</a> ·

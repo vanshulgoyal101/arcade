@@ -104,9 +104,14 @@ Every game's `main.ts` ends with `mountRails(slug, controls)` from
 [shared/layout.ts](shared/layout.ts). On wide screens it pins the About section
 to the left gutter and a rail (top players, keyboard controls, more games) to the
 right; when each gutter cannot fit a readable 280px panel (about 1200px overall),
-the rail flows under the game. About, keyboard shortcuts,
-and game discovery start collapsed at every viewport and preserve the reader's
-choice on resize. The right rail uses one shared surface with quiet dividers.
+the rail flows under the game. Both side panels align with the game header. On
+wide screens About opens as a "How to play" panel unless the player closed it
+before (`arcade.about-closed`); on narrower screens it stays collapsed below the
+game. Keyboard shortcuts and game discovery always start collapsed, and reader
+choices survive resizes. The right rail uses one shared surface with quiet dividers.
+[shared/layout.css](shared/layout.css) also carries the shared game chrome: a
+header with a truly centred title, uniform back/icon buttons, and one
+scoreboard-style `.hud` stat bar with dividers instead of separate boxed pills.
 Pass keyboard controls as `[keys, action]` pairs with alternatives separated by " / ".
 
 The plain hub assets use explicit query versions. When changing one, update its

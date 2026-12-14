@@ -39,10 +39,12 @@ hub, its ItemList, and its public leaderboard contain ten games.
 - Optional Google sign-in, editable profile/avatars, cloud backup and restoration.
 - Quiet desktop/tablet side rails on every game: a top-five leaderboard preview
   expands to ten, with the player's own rank and a full top-50 game board link.
-  How-to-play, keyboard shortcuts, and "More games" are expandable rather than
-  competing with the game. Intent-based prefetching warms hovered, focused, or
-  touched destinations without spending data on every game. The hub grid widens
-  to four or five columns.
+  How to play sits open in the left gutter on wide screens (and remembers if it
+  is closed); keyboard shortcuts and "More games" stay collapsed. Every game
+  shares one header and a scoreboard-style stat bar. Intent-based prefetching warms hovered, focused, or
+  touched destinations without spending data on every game. The hub grid shows
+  all ten cards as two even rows of five on laptops and up, with one-line
+  descriptions and tags and best scores aligned along every card's bottom.
 - Persistent retry queue, monotonic headline scores, competition-style tied ranks,
   bounded public leaderboard queries, and private saved-data/profile reads.
 - Installable hub manifest with game shortcuts, unrestricted orientation, and

@@ -64,7 +64,8 @@ try {
       await page.goto(`${base}/wordle/`, { waitUntil: 'networkidle' });
       await page.locator('.rail-board:not([hidden])').waitFor();
       assert.equal(await page.locator('.rail-board-list li:visible').count(), 5);
-      assert.equal(await page.locator('.about details').evaluate(el => el.open), false);
+      assert.equal(await page.locator('.about details').evaluate(el => el.open),
+        await page.locator('body').evaluate(el => el.classList.contains('rails-on')));
       assert.equal(await page.locator('.rail-more').evaluate(el => el.open), false);
       assert.equal(await page.locator('.rail-controls').evaluate(el => el.open), false);
       const board = await page.locator('#app').boundingBox();
@@ -184,11 +185,23 @@ try {
         const context = canvas.getContext('2d');
         return context && !context.getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0);
       })), false, `${game}: blank canvas`);
-      // Secondary help stays quiet until requested, at every viewport.
+      // How to play fills the left gutter on wide screens; elsewhere it stays quiet.
+      const railsOn = await page.locator('body').evaluate(el => el.classList.contains('rails-on'));
       const aboutOpen = await page.locator('.about details').getAttribute('open') !== null;
-      assert.equal(aboutOpen, false, `${game}: About should start collapsed`);
+      assert.equal(aboutOpen, railsOn, `${game}: About should start ${railsOn ? 'open beside the game' : 'collapsed'}`);
+      if (railsOn) {
+        const [top, about, rail] = await Promise.all(['.topbar', '.about', '.rail'].map(sel => page.locator(sel).boundingBox()));
+        assert(Math.abs(about.y - top.y) <= 2 && Math.abs(rail.y - top.y) <= 2, `${game}: side panels align with the header`);
+      }
+      const [titleBox, barBox] = await Promise.all([page.locator('.topbar > .title').boundingBox(), page.locator('.topbar').boundingBox()]);
+      if (width >= 390) assert(Math.abs(titleBox.x + titleBox.width / 2 - (barBox.x + barBox.width / 2)) <= 2, `${game}: title is centred in the header`);
       await page.locator('.about summary').click();
       assert.equal(await page.locator('.about details').getAttribute('open') !== null, !aboutOpen, `${game}: About did not toggle`);
+      if (railsOn) {
+        assert.equal(await page.evaluate(() => localStorage.getItem('arcade.about-closed')), '1', `${game}: closing How to play is remembered`);
+        await page.locator('.about summary').click();
+        assert.equal(await page.evaluate(() => localStorage.getItem('arcade.about-closed')), null, `${game}: reopening clears the preference`);
+      }
       assert.equal(await page.locator('.rail .rail-game').count() > 0, true, `${game}: missing More games rail`);
       assert.equal(await page.locator('.rail-more').evaluate(el => el.open), false, `${game}: discovery starts collapsed`);
       await page.locator('.rail-more > summary').click();

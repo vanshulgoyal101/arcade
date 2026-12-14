@@ -67,22 +67,50 @@ describe('shared/layout side rails', () => {
     expect(localStorage.getItem('arcade.recent-game')).toBe('echo');
   });
 
-  it('keeps secondary information collapsed on desktop and preserves reader choices on resize', () => {
+  it('opens How to play beside the game on desktop and keeps the rail sections collapsed', () => {
     const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1440);
     const app = document.getElementById('app')!;
     vi.spyOn(app, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 540, 800));
     try {
       mountRails('wordle', [['Enter', 'Submit']]);
       expect(document.body.classList.contains('rails-on')).toBe(true);
-      for (const selector of ['.about details', '.rail-controls', '.rail-more']) {
+      const about = document.querySelector<HTMLDetailsElement>('.about details')!;
+      expect(about.open).toBe(true);
+      for (const selector of ['.rail-controls', '.rail-more']) {
         expect(document.querySelector<HTMLDetailsElement>(selector)!.open).toBe(false);
       }
-      const about = document.querySelector<HTMLDetailsElement>('.about details')!;
-      about.open = true;
       width.mockReturnValue(1024);
       dispatchEvent(new Event('resize'));
       expect(document.body.classList.contains('rails-on')).toBe(false);
-      expect(about.open).toBe(true);
+      expect(about.open).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('remembers a closed How to play panel and preserves reader choices on resize', () => {
+    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1440);
+    const app = document.getElementById('app')!;
+    vi.spyOn(app, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 540, 800));
+    try {
+      mountRails('wordle');
+      const about = document.querySelector<HTMLDetailsElement>('.about details')!;
+      const summary = about.querySelector('summary')!;
+      summary.click();
+      expect(about.open).toBe(false);
+      expect(localStorage.getItem('arcade.about-closed')).toBe('1');
+      width.mockReturnValue(1024);
+      dispatchEvent(new Event('resize'));
+      width.mockReturnValue(1440);
+      dispatchEvent(new Event('resize'));
+      expect(about.open).toBe(false);
+
+      page();
+      vi.spyOn(document.getElementById('app')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 540, 800));
+      mountRails('wordle');
+      expect(document.querySelector<HTMLDetailsElement>('.about details')!.open).toBe(false);
+      document.querySelector('summary')!.click();
+      expect(localStorage.getItem('arcade.about-closed')).toBeNull();
     } finally {
       vi.restoreAllMocks();
     }

@@ -36,7 +36,7 @@ app.innerHTML = `
   <!-- READY -->
   <div class="panel" id="panel-ready">
     <h2>Speed Reading Trainer</h2>
-    <p class="lead">Words flash one at a time. Keep your eyes on the red letter and let your brain read — no need to move your gaze. A few questions follow to check you understood. Get them right and Flash speeds you up.</p>
+    <p class="lead">Keep your eyes on the red letter as words flash by. Answer a quick check after — get it right and Flash speeds up.</p>
     <div class="diff-picker" id="diffPicker">
       <button class="diff-card" data-wpm="200"><span class="d-label">Easy</span><span class="d-wpm">200 wpm</span></button>
       <button class="diff-card" data-wpm="300"><span class="d-label">Medium</span><span class="d-wpm">300 wpm</span></button>

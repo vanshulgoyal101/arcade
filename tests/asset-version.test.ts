@@ -9,7 +9,7 @@ const sha = (name: string) =>
 
 // Query versions select new content immediately instead of waiting for revalidation.
 const VERSIONED = [
-  { file: 'assets/style.css', version: 15, digest: 'e626e56c85a4d3a6' },
+  { file: 'assets/style.css', version: 16, digest: '1da3769ea0db75e7' },
   { file: 'assets/catalog.js', version: 4, digest: '8044b68fff7e0203' },
   { file: 'assets/register-sw.js', version: 2, digest: 'b4bad402ce152fea' },
   { file: 'assets/auth.js', version: 32, digest: 'b71eaa8853a79457' },
