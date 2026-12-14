@@ -24,6 +24,8 @@ describe('digit-span/dom', () => {
     expect(shown(app)).toMatch(/^\d$/); // the level-1 digit is showing
     await vi.advanceTimersByTimeAsync(1200); // finish the flash
     expect(app.querySelector('#keypad')!.classList.contains('locked')).toBe(false);
+    expect(app.querySelectorAll('.entry .cell')).toHaveLength(1);
+    expect(app.querySelector('.entry .cell.active')).not.toBeNull();
   });
 
   it('keeps typing and deletion working with Mute focused', async () => {

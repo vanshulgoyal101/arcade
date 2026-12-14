@@ -171,17 +171,20 @@ button { font-family: inherit; }
 .guide-bottom { bottom: 20px; }
 .reader {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: baseline;
   font-size: clamp(2rem, 8vw, 3.2rem);
   font-weight: 800;
   font-family: "SF Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
   letter-spacing: .5px;
   min-height: 1.4em;
+  line-height: 1.4;
+  white-space: nowrap;
+  transform: scale(var(--reader-scale, 1));
 }
-.reader .left { text-align: right; }
+.reader .left { text-align: right; justify-self: end; width: max-content; }
 .reader .pivot { text-align: center; color: var(--pivot); padding: 0 1px; }
-.reader .right { text-align: left; }
+.reader .right { text-align: left; justify-self: start; width: max-content; }
 
 .progress {
   height: 8px;

@@ -122,7 +122,7 @@ function renderPrompt(): void {
     const code = game.target.code.toLowerCase();
     promptEl.innerHTML = `<div class="flag"><img class="flag-img" alt="Flag" src="https://flagcdn.com/w320/${code}.png" srcset="https://flagcdn.com/w640/${code}.png 2x" /></div>`;
     const img = promptEl.querySelector('img');
-    if (img) img.addEventListener('error', () => img.replaceWith(document.createTextNode(flagEmoji(game.target.code))), { once: true });
+    if (img) img.addEventListener('error', () => img.replaceWith(document.createTextNode(flagEmoji(code))), { once: true });
   } else {
     promptEl.innerHTML = `<div class="capital"><small>Capital city</small>${game.target.capital}</div>`;
   }

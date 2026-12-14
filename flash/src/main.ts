@@ -173,10 +173,19 @@ diffPicker.querySelectorAll<HTMLButtonElement>('.diff-card').forEach((c) => {
 });
 
 // ---- Reading flow ----
+function fitReader(): void {
+  const width = readerEl.clientWidth;
+  if (!width) return;
+  const needed = 2 * Math.max(readerLeft.scrollWidth, readerRight.scrollWidth) + readerPivot.offsetWidth;
+  readerEl.style.setProperty('--reader-scale', String(needed ? Math.min(1, width / needed) : 1));
+}
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitReader).observe(readerEl);
+
 function renderToken(token: Token, index: number, total: number): void {
   readerLeft.textContent = token.left;
   readerPivot.textContent = token.pivot;
   readerRight.textContent = token.right;
+  fitReader();
   progressEl.style.width = `${((index + 1) / total) * 100}%`;
 }
 

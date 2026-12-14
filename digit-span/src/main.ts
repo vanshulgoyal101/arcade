@@ -93,14 +93,14 @@ function setKeypad(on: boolean): void {
 }
 
 function renderEntry(bad = false): void {
-  const filled = entry.join(' ');
   stage.innerHTML = `
-    <div>
-      <div class="entry${bad ? ' bad' : ''}">${filled || '&nbsp;'}</div>
-      <div class="dots">${game.sequence
-        .map((_, i) => `<span class="d ${i < entry.length ? 'filled' : ''}"></span>`)
-        .join('')}</div>
+    <div class="entry cells${bad ? ' bad' : ''}">
+      ${game.sequence.map((_, i) =>
+        `<span class="cell${i < entry.length ? ' filled' : i === entry.length ? ' active' : ''}">${entry[i] ?? ''}</span>`
+      ).join('')}
     </div>`;
+  const active = stage.querySelector<HTMLElement>('.active, .cell:last-child');
+  if (active) stage.scrollTop = Math.max(0, active.offsetTop + active.offsetHeight - stage.clientHeight + 20);
 }
 
 async function showSequence(): Promise<void> {

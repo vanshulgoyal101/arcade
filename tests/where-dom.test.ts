@@ -40,6 +40,16 @@ describe('where/dom', () => {
     expect(app.querySelector('#lives')).not.toBeNull();
   });
 
+  it('keeps the flag frame when the image fails to load', async () => {
+    const app = await load();
+    const frame = app.querySelector('.flag')!;
+    const img = frame.querySelector('img')!;
+    img.dispatchEvent(new Event('error'));
+    expect(app.querySelector('.flag')).toBe(frame);
+    expect(frame.querySelector('img')).toBeNull();
+    expect(frame.textContent!.length).toBeGreaterThan(0);
+  });
+
   it('locks input after the first answer (no double grading)', async () => {
     const app = await load();
     const opts = app.querySelectorAll<HTMLButtonElement>('#options .opt');

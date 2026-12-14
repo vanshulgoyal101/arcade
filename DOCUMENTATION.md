@@ -112,6 +112,13 @@ choices survive resizes. The right rail uses one shared surface with quiet divid
 [shared/layout.css](shared/layout.css) also carries the shared game chrome: a
 header with a truly centred title, uniform back/icon buttons, and one
 scoreboard-style `.hud` stat bar with dividers instead of separate boxed pills.
+The hub uses one, two, or four columns, centring its final desktop pair. Artwork
+dimensions must match the SVG viewBox so delayed loads do not move the cards.
+The browser suite runs [layout stability checks](scripts/layout-stability.mjs)
+at 320, 390, 768, 1024, 1280, and 1440px in both themes. These exercise delayed,
+failed, square, and tall flags, every country/capital label, twenty Digit Span
+rounds, every Flash passage, and delayed hub artwork. Intentional transitions
+between game modes or result screens are not treated as layout defects.
 Pass keyboard controls as `[keys, action]` pairs with alternatives separated by " / ".
 
 The plain hub assets use explicit query versions. When changing one, update its
