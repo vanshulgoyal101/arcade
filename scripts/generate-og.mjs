@@ -31,6 +31,7 @@ const cards = [
   { slug: 'word',       accent: '#f78fb3', title: 'Word of the Day', subtitle: 'Grow your vocabulary, one word a day' },
   { slug: 'wordle',     accent: '#6aaa64', title: 'Wordle',      subtitle: 'Guess the five-letter word — unlimited' },
   { slug: '2048',       accent: '#f0a04b', title: '2048',        subtitle: 'Slide, merge, reach the 2048 tile' },
+  { slug: 'mafia',      accent: '#f0525f', title: 'Mafia',       subtitle: 'Secret roles for friends on a call' },
 ];
 
 const svgFor = ({ accent, title, subtitle, eyebrow = 'TINY ARCADE' }) => `

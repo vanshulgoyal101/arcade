@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "node scripts/browser-test.mjs",
-    "build:games": "for g in 2048 chromatic digit-span echo flash flashmath hue-hunt interval sprint where word wordle; do (cd $g && npm run build) || exit 1; done && node scripts/clean-urls.mjs && node scripts/csp.mjs",
+    "build:games": "for g in 2048 chromatic digit-span echo flash flashmath hue-hunt interval mafia sprint where word wordle; do (cd $g && npm run build) || exit 1; done && node scripts/clean-urls.mjs && node scripts/csp.mjs",
     "clean:urls": "node scripts/clean-urls.mjs",
     "generate:og": "node scripts/generate-og.mjs",
     "csp": "node scripts/csp.mjs",

@@ -3,6 +3,7 @@
 // can't import TypeScript). They must stay in lockstep — a game missing from one
 // side silently skips cloud sync or survives an account switch with the previous
 // player's scores. These tests parse both registries and fail on any drift.
+import { PARTY_GAMES, scoreGameDirs } from './helpers/games';
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { GAME_ORDER } from '../assets/games.js';
@@ -47,10 +48,7 @@ const auth = parseAuth();
 const cloud = parseCloud();
 
 /** Every folder that is actually a built game (has src/main.ts). */
-const gameDirs = readdirSync(root, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && existsSync(`${root}${d.name}/src/main.ts`))
-  .map((d) => d.name)
-  .sort();
+const gameDirs = scoreGameDirs(root);
 
 describe('game registry parity (hub auth.js vs shared/cloud.ts)', () => {
   it('keeps cards, leaderboard sections and structured data in the agreed fixed order', () => {
@@ -88,8 +86,9 @@ describe('game registry parity (hub auth.js vs shared/cloud.ts)', () => {
     const promote = readFileSync(root + 'scripts/clean-urls.mjs', 'utf8');
     const promotedGames = [.../const ALL = \[(.*?)\]/.exec(promote)![1].matchAll(/'([^']+)'/g)]
       .map((match) => match[1]).sort();
-    expect(buildGames).toEqual(gameDirs);
-    expect(promotedGames).toEqual(gameDirs);
+    const everyGame = [...gameDirs, ...PARTY_GAMES].sort();
+    expect(buildGames).toEqual(everyGame);
+    expect(promotedGames).toEqual(everyGame);
   });
 
   it('audits every game headline in the database checker', () => {

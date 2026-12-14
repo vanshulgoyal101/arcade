@@ -31,7 +31,7 @@ jobs:
       - run: node scripts/db-migrate.mjs --check
       - name: Install and audit games
         run: |
-          for game in 2048 chromatic digit-span echo flash flashmath hue-hunt interval sprint where word wordle; do
+          for game in 2048 chromatic digit-span echo flash flashmath hue-hunt interval mafia sprint where word wordle; do
             npm ci --prefix "$game"
             npm audit --prefix "$game" --audit-level=low
           done

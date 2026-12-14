@@ -15,7 +15,7 @@
   <meta property="og:url" content="https://games.vanshul.com/privacy/" />
   <meta property="og:image" content="https://games.vanshul.com/assets/og/hub.png" />
   <meta name="twitter:card" content="summary_large_image" />
-  <link rel="stylesheet" href="/assets/style.css?v=17" />
+  <link rel="stylesheet" href="/assets/style.css?v=18" />
   <script defer src="/assets/analytics.js?v=4"></script>
   <style>
     .privacy { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; line-height: 1.7; }
@@ -43,6 +43,8 @@
     <h2>Optional Accounts and Public Scores</h2>
     <p>Google sign-in is handled by Supabase Auth. Signed-in game progress is backed up to Supabase. Your leaderboard score, display name, avatar, and account identifier are public; complete game backups and profile preferences are restricted to your account. Signing out preserves local progress on this device.</p>
     <p>Avatar images can be loaded from their external image host. Hosting, authentication, and CDN providers receive connection information such as your IP address when your browser requests their services.</p>
+    <h2>Mafia Rooms</h2>
+    <p>Mafia needs no account. The name you type, your room code, your secret role and the game's moves are stored in Supabase so friends can play together; other players only see what the rules allow. Your browser keeps a private seat token so you can rejoin. Rooms and everything in them are deleted automatically about 12 hours after the last move.</p>
     <h2>Usage Events</h2>
     <p>When enabled, the site sends a visit event once per tab session and a play event when a game page loads. Events include the game identifier, a server timestamp, and a persistent random browser identifier. A play event does not mean a completed game. New events do not store a signed-in account ID. Raw events are not publicly readable; aggregate statistics are available only to the site owner.</p>
     <p>The visitor identifier is pseudonymous, not anonymous in an absolute sense. There is currently no automated retention schedule or self-service cloud account deletion screen. Do not assume clearing browser storage deletes server-side backups or historical analytics.</p>

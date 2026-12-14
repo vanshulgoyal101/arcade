@@ -1,6 +1,7 @@
 // The same game glyphs exist twice: shared/icons.ts for the TS games, and
 // assets/games.js for the no-build hub and stats page, which cannot import a
 // .ts module at runtime. They must draw the same mark, so compare the geometry.
+import { scoreGameDirs } from './helpers/games';
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { GAME_ART, gameIcon, gameName } from '../assets/games.js';
@@ -8,10 +9,7 @@ import { GAME_ART, gameIcon, gameName } from '../assets/games.js';
 const root = process.cwd() + '/';
 const iconsSrc = readFileSync(root + 'shared/icons.ts', 'utf8');
 
-const gameDirs = readdirSync(root, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && existsSync(`${root}${d.name}/src/main.ts`))
-  .map((d) => d.name)
-  .sort();
+const gameDirs = scoreGameDirs(root);
 
 /** Every geometry value in a chunk of SVG markup, in order. Covers <rect> and
  *  <circle> too — comparing only `d` would silently pass icons drawn as shapes. */

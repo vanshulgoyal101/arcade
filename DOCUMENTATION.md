@@ -191,6 +191,36 @@ classic-spawn and progressive-spawn runs, which are not strictly comparable;
 there is no separate ranked season or historical ruleset attribution. Server
 score caps are unchanged. Do not silently erase records to hide that difference.
 
+### Mafia (December 14, 2026)
+
+Mafia is a remote party game served at `/mafia/`. The database is the referee:
+[supabase/migrations/20261214_mafia.sql](supabase/migrations/20261214_mafia.sql)
+creates `mafia_rooms`, `mafia_players`, `mafia_actions` and `mafia_log` with RLS
+on and every table grant revoked. Clients only call security-definer RPCs granted
+to `anon`: `mafia_create`, `mafia_join`, `mafia_state`, `mafia_act`, `mafia_host`
+and `mafia_leave`. Guests are not Supabase users; each seat gets a random token
+that the browser keeps in `localStorage` (`mafia.v1`), so guests can never submit
+leaderboard scores.
+
+`mafia_view` builds each player's view server-side, so a player only ever
+receives their own role, their Mafia partners, their own night action (or the
+team's kill picks), detective results after dawn, and roles revealed by the
+rules. The moderator sees everything. Phases advance lazily: any `mafia_state` or
+`mafia_act` call after the deadline settles the phase. Realtime is a broadcast
+"sync" ping with an empty payload; clients refetch their own view and fall back
+to polling (2.5 s, 7 s with Realtime, 15 s hidden). Rooms idle for 12 hours are
+deleted when a new room is created, and creation is capped at 120 rooms per hour.
+
+```sh
+npx vitest run tests/mafia-db.test.ts tests/mafia-dom.test.ts
+node scripts/mafia-migrate.mjs            # validate in PGlite
+node scripts/mafia-migrate.mjs --apply    # apply live (needs SUPABASE_TOKEN)
+```
+
+Mafia is in the build, promotion, CSP and verify lists but not in the score
+registries, the hub grid or its ItemList; the hub links it from a separate
+"Play with friends" banner. Analytics does not count Mafia page views.
+
 ## 5. Accounts, Restore, and Sync
 
 The hub's registry and the game cloud registry cover all twelve applications,

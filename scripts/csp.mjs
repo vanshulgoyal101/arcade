@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-export const GAMES = ['2048', 'chromatic', 'digit-span', 'echo', 'flash', 'flashmath', 'hue-hunt', 'interval', 'sprint', 'where', 'word', 'wordle'];
+export const GAMES = ['2048', 'chromatic', 'digit-span', 'echo', 'flash', 'flashmath', 'hue-hunt', 'interval', 'mafia', 'sprint', 'where', 'word', 'wordle'];
 export const SUPABASE_HOST = 'tmngedsmgcgbkbkmsnsw.supabase.co';
 
 export const PAGES = [

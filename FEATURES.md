@@ -20,8 +20,13 @@ guarantee about every browser or future deployment. See
 | Flashmath | Timed arithmetic, growing operand ranges, combo multiplier | Featured |
 | Word of the Day | Daily vocabulary quiz, learned-word tracking, practice | Direct URL; hidden from hub |
 | Interval | Two-note musical interval recognition and missed-interval practice | Direct URL; hidden from hub |
+| Mafia | Remote party game for 4–12 guests: Mafia, Doctor, Detective, Villagers; app narration or a human moderator; timed night/day/vote | Hub "Play with friends" banner |
 
-All twelve retain local progress and optional cloud integration. Hidden games
+Mafia is a multiplayer party game, not a score game: it has no local progress,
+leaderboard, or cloud backup, and is deliberately absent from the score
+registries (`tests/helpers/games.ts` lists it as a party game).
+
+The twelve score games retain local progress and optional cloud integration. Hidden games
 remain in build, storage, account cleanup, and database registries. The featured
 hub, its ItemList, and its public leaderboard contain ten games.
 

@@ -1,0 +1,729 @@
+import './styles.css';
+import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
+import { ICON, ROLE_ICON } from './icons';
+import { ROLE_INFO, eventLine, last, phaseScript, speak, voiceEnabled, setVoiceEnabled, canSpeak } from './narrator';
+
+const STORE_KEY = 'mafia.v1';
+const MIN_PLAYERS = 4;
+const MAX_PLAYERS = 12;
+
+interface Store { name: string; rooms: Record<string, string> }
+
+function loadStore(): Store {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    const rooms: Record<string, string> = {};
+    for (const [code, token] of Object.entries(raw.rooms ?? {})) {
+      if (/^[A-Z]{5}$/.test(code) && typeof token === 'string' && /^[0-9a-f-]{36}$/i.test(token)) rooms[code] = token;
+    }
+    return { name: typeof raw.name === 'string' ? raw.name.slice(0, 16) : '', rooms };
+  } catch {
+    return { name: '', rooms: {} };
+  }
+}
+
+const store = loadStore();
+const saveStore = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch { /* ignore */ } };
+
+const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const codeFromUrl = () => (new URLSearchParams(location.search).get('room') ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
+
+// ---------- shell ----------
+const app = document.querySelector<HTMLDivElement>('#app')!;
+app.innerHTML = `
+  <div class="shell">
+    <header class="topbar">
+      <a class="back" href="/">← Arcade</a>
+      <h1 class="title">${ICON.mask(22)} Mafia</h1>
+      <div class="top-actions"><button type="button" class="icon-btn" id="voice"></button></div>
+    </header>
+    <div id="screen" class="screen"></div>
+  </div>
+  <div class="reveal" id="reveal" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+`;
+const screen = app.querySelector<HTMLDivElement>('#screen')!;
+const toastEl = app.querySelector<HTMLDivElement>('#toast')!;
+const voiceBtn = app.querySelector<HTMLButtonElement>('#voice')!;
+const revealEl = app.querySelector<HTMLDivElement>('#reveal')!;
+
+let toastTimer = 0;
+function toast(message: string): void {
+  toastEl.textContent = message;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2800);
+}
+
+// ---------- state ----------
+let view: View | null = null;
+let token: string | null = null;
+let channel: Live | null = null;
+let clockOffset = 0;
+let lastKey = '';
+let shownRole = false;
+let pollTimer = 0;
+let expiredFor: number | null = null;
+let homeTab: 'host' | 'join' = codeFromUrl() ? 'join' : 'host';
+
+function renderVoice(): void {
+  const on = voiceEnabled(view?.moderated);
+  voiceBtn.innerHTML = on ? ICON.speaker() : ICON.muted();
+  voiceBtn.setAttribute('aria-pressed', String(on));
+  voiceBtn.title = on ? 'Narrator voice on' : 'Narrator voice off';
+  voiceBtn.setAttribute('aria-label', voiceBtn.title);
+  voiceBtn.hidden = !canSpeak();
+}
+voiceBtn.addEventListener('click', () => {
+  const on = !voiceEnabled(view?.moderated);
+  setVoiceEnabled(on);
+  renderVoice();
+  toast(on ? 'Narrator voice on' : 'Narrator voice off');
+  if (on && view && view.phase !== 'lobby') speak(phaseScript(view), view.moderated);
+});
+
+// ---------- helpers ----------
+const hue = (seat: number) => (seat * 67 + 12) % 360;
+const avatar = (p: Pick<Player, 'seat' | 'name'>, size = '') =>
+  `<span class="av${size}" style="--h:${hue(p.seat)}" aria-hidden="true">${esc([...p.name][0]?.toUpperCase() ?? '?')}</span>`;
+const playerName = (seat: number | null) => view?.players.find((p) => p.seat === seat)?.name ?? 'Someone';
+const remaining = () => (view?.deadline ? Math.max(0, view.deadline - (Date.now() + clockOffset)) : 0);
+const fmtTime = (ms: number) => {
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const roleName = (role: Role | string | null) => (role && role in ROLE_INFO ? ROLE_INFO[role as Role].name : 'Unknown');
+const roleTag = (role: Role | string | null) =>
+  role ? `<span class="role-tag r-${esc(role)}">${ROLE_ICON[role as Role]?.(13) ?? ''}${esc(roleName(role))}</span>` : '';
+
+export function roleMix(count: number): string {
+  if (count < MIN_PLAYERS) return '';
+  const mafia = count >= 10 ? 3 : count >= 7 ? 2 : 1;
+  const villagers = count - mafia - 2;
+  return `${mafia} Mafia · 1 Doctor · 1 Detective · ${villagers} Villager${villagers === 1 ? '' : 's'}`;
+}
+
+function inviteUrl(code: string): string {
+  return `${location.origin}/mafia/?room=${code}`;
+}
+
+function setUrl(code: string | null): void {
+  const url = code ? `${location.pathname}?room=${code}` : location.pathname;
+  try { history.replaceState(null, '', url); } catch { /* ignore */ }
+}
+
+// Requests run one at a time; a click made while another is in flight waits its turn instead of being dropped.
+let queue: Promise<unknown> = Promise.resolve();
+function run<T>(task: () => Promise<T>, button?: HTMLButtonElement | null): Promise<T | undefined> {
+  if (button?.classList.contains('loading')) return Promise.resolve(undefined);
+  button?.classList.add('loading');
+  if (button) button.disabled = true;
+  const next = queue.then(() => runNow(task, button));
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+async function runNow<T>(task: () => Promise<T>, button?: HTMLButtonElement | null): Promise<T | undefined> {
+  button?.classList.add('loading');
+  if (button) button.disabled = true;
+  try {
+    return await task();
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'not_in_room') leaveLocal('You are no longer in that room.');
+    else toast(error instanceof Error ? error.message : 'Something went wrong.');
+    return undefined;
+  } finally {
+    button?.classList.remove('loading');
+    if (button?.isConnected) button.disabled = false;
+  }
+}
+
+// ---------- sync ----------
+function schedulePoll(): void {
+  clearTimeout(pollTimer);
+  if (!token) return;
+  const hidden = document.visibilityState === 'hidden';
+  const delay = hidden ? 15000 : channel?.connected ? 7000 : 2500;
+  pollTimer = window.setTimeout(() => { void refresh(); }, delay);
+}
+
+let inflight: Promise<void> | null = null;
+function refresh(): Promise<void> {
+  if (!token) return Promise.resolve();
+  if (inflight) return inflight;
+  const current = token;
+  inflight = api.state(current)
+    .then((next) => { if (token === current) apply(next); })
+    .catch((error) => {
+      if (error instanceof ApiError && error.code === 'not_in_room' && token === current) {
+        leaveLocal(view?.phase === 'lobby' ? 'You were removed from the room.' : 'That room has closed.');
+      }
+    })
+    .finally(() => { inflight = null; schedulePoll(); });
+  return inflight;
+}
+
+function apply(next: View, broadcast = false): void {
+  const previous = view;
+  clockOffset = next.now - Date.now();
+  if (previous && next.version < previous.version && next.code === previous.code) return;
+  view = next;
+  if (!channel || previous?.channel !== next.channel) {
+    channel?.close();
+    channel = null;
+    void live(next.channel, () => { void refresh(); }).then((c) => {
+      if (view?.channel === next.channel && token) channel = c;
+      else c.close();
+    });
+  }
+  if (broadcast) channel?.ping();
+  const changedPhase = previous && (previous.phase !== next.phase || previous.round !== next.round);
+  if (changedPhase) {
+    if (previous.phase === 'lobby' && next.phase === 'night') showRole();
+    if (next.phase !== 'lobby') speak(phaseScript(next), next.moderated);
+    if (navigator.vibrate && next.phase !== 'lobby') navigator.vibrate(60);
+  } else if (!previous && next.phase === 'night' && next.round === 1 && next.log.length <= 1) {
+    showRole();
+  }
+  if (next.deadline !== previous?.deadline) expiredFor = null;
+  renderVoice();
+  render();
+}
+
+function enter(code: string, newToken: string): void {
+  store.rooms[code] = newToken;
+  saveStore();
+  token = newToken;
+  setUrl(code);
+  void refresh();
+}
+
+function leaveLocal(message?: string): void {
+  if (view) delete store.rooms[view.code];
+  else for (const [code, t] of Object.entries(store.rooms)) if (t === token) delete store.rooms[code];
+  saveStore();
+  channel?.close();
+  channel = null;
+  clearTimeout(pollTimer);
+  token = null;
+  view = null;
+  lastKey = '';
+  setUrl(null);
+  render();
+  if (message) toast(message);
+}
+
+// Timer: update text in place; ask the server to settle a phase once it expires.
+setInterval(() => {
+  if (!view?.deadline) return;
+  const left = remaining();
+  const timer = screen.querySelector<HTMLElement>('#timer');
+  const bar = screen.querySelector<HTMLElement>('#timer-bar');
+  if (timer) timer.textContent = fmtTime(left);
+  if (bar) {
+    const total = (view.settings[view.phase as 'day' | 'night' | 'vote'] ?? 60) * 1000;
+    bar.style.transform = `scaleX(${Math.min(1, left / total)})`;
+  }
+  screen.querySelector('.clock')?.classList.toggle('urgent', left > 0 && left <= 10000);
+  if (left === 0 && expiredFor !== view.deadline) {
+    expiredFor = view.deadline;
+    setTimeout(() => { void refresh(); }, 250 + Math.random() * 600);
+  }
+}, 250);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void refresh();
+  else schedulePoll();
+});
+addEventListener('pageshow', () => { void refresh(); });
+
+// ---------- role reveal ----------
+function showRole(): void {
+  const role = view?.me.role;
+  if (!role) return;
+  shownRole = false;
+  const info = ROLE_INFO[role];
+  const partners = role === 'mafia' ? view!.players.filter((p) => p.role === 'mafia' && p.seat !== view!.me.seat) : [];
+  revealEl.innerHTML = `
+    <div class="reveal-card r-${role}" role="dialog" aria-modal="true" aria-labelledby="reveal-title">
+      <p class="eyebrow">Your secret role</p>
+      <div class="reveal-icon">${ROLE_ICON[role](44)}</div>
+      <h2 id="reveal-title">${info.name}</h2>
+      <p>${info.blurb}</p>
+      ${partners.length ? `<p class="partners">Your partner${partners.length > 1 ? 's' : ''}: <strong>${partners.map((p) => esc(p.name)).join(', ')}</strong></p>` : ''}
+      <p class="hint">${role === 'moderator' ? 'Players see only their own role.' : 'Keep it to yourself.'}</p>
+      <button type="button" class="btn primary" id="reveal-ok">Got it</button>
+    </div>`;
+  revealEl.hidden = false;
+  revealEl.querySelector<HTMLButtonElement>('#reveal-ok')!.focus();
+}
+revealEl.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('#reveal-ok') || event.target === revealEl) revealEl.hidden = true;
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !revealEl.hidden) revealEl.hidden = true;
+});
+
+// ---------- screens ----------
+function homeHtml(): string {
+  const code = codeFromUrl();
+  const name = esc(store.name);
+  const tab = homeTab;
+  return `
+    <section class="home">
+      <div class="hero">
+        <p class="eyebrow">Party game · 4–12 players</p>
+        <h2>Trust no one.</h2>
+        <p class="lede">Play over a call with friends. Phones keep the secrets; the app runs the night.</p>
+      </div>
+      <div class="entry card">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" class="tab" data-tab="host" aria-selected="${tab === 'host'}">Host a game</button>
+          <button type="button" role="tab" class="tab" data-tab="join" aria-selected="${tab === 'join'}">Join a game</button>
+        </div>
+        <form class="entry-form" id="entry" data-mode="${tab}" autocomplete="off" novalidate>
+          ${tab === 'join' ? `
+          <label class="field"><span>Room code</span>
+            <input id="code" name="code" class="code-input" inputmode="text" autocapitalize="characters" spellcheck="false"
+              pattern="[A-Za-z]{5}" placeholder="ABCDE" value="${esc(code)}" required /></label>` : ''}
+          <label class="field"><span>Your name</span>
+            <input id="name" name="name" maxlength="16" autocomplete="nickname" placeholder="e.g. Riya" value="${name}" required /></label>
+          ${tab === 'host' ? `
+          <fieldset class="modes"><legend>Who runs the game?</legend>
+            <label class="mode"><input type="radio" name="mode" value="app" checked />
+              <span><strong>The app narrates</strong><small>Everyone plays, including you.</small></span></label>
+            <label class="mode"><input type="radio" name="mode" value="moderator" />
+              <span><strong>I'll moderate</strong><small>You read the script and see every role.</small></span></label>
+          </fieldset>` : ''}
+          <button type="submit" class="btn primary wide">${tab === 'host' ? 'Create room' : 'Join room'}</button>
+        </form>
+      </div>
+      <ol class="steps">
+        <li><span>1</span>Host creates a room and shares the link.</li>
+        <li><span>2</span>Everyone gets a secret role on their phone.</li>
+        <li><span>3</span>Talk it out on your call, then vote.</li>
+      </ol>
+      <ul class="roles-legend">
+        ${(['mafia', 'doctor', 'detective', 'villager'] as const).map((r) => `
+          <li class="r-${r}"><span class="ic">${ROLE_ICON[r](22)}</span><div><strong>${ROLE_INFO[r].name}</strong><p>${ROLE_INFO[r].blurb}</p></div></li>`).join('')}
+      </ul>
+    </section>`;
+}
+
+function codeTiles(code: string): string {
+  return `<span class="code-tiles" aria-label="Room code ${esc(code.split('').join(' '))}">${[...code].map((c) => `<span>${esc(c)}</span>`).join('')}</span>`;
+}
+
+function lobbyHtml(v: View): string {
+  const players = v.players.filter((p) => !(v.moderated && p.host));
+  const isHost = v.me.host;
+  const host = v.players.find((p) => p.host);
+  const missing = Math.max(0, MIN_PLAYERS - players.length);
+  const s = v.settings;
+  const dayOptions = [60, 120, 180, 300];
+  return `
+    <section class="lobby layout">
+      <div class="main-col">
+        <div class="card room-card">
+          <p class="eyebrow">Room code</p>
+          ${codeTiles(v.code)}
+          <div class="row">
+            <button type="button" class="btn primary" data-action="share">${ICON.share()} Invite friends</button>
+            <button type="button" class="btn" data-action="copy-code">${ICON.copy()} Copy code</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Players</h3><span class="count">${players.length}/${MAX_PLAYERS}</span></div>
+          <ul class="people">
+            ${v.players.map((p) => `
+              <li class="person${p.seat === v.me.seat ? ' me' : ''}">
+                ${avatar(p)}
+                <span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
+                ${p.host ? `<span class="badge host">${ICON.crown()} ${v.moderated ? 'Moderator' : 'Host'}</span>` : ''}
+                <span class="dot${p.online ? ' on' : ''}" title="${p.online ? 'Online' : 'Away'}"></span>
+                ${isHost && !p.host ? `<button type="button" class="kick" data-action="kick" data-seat="${p.seat}" aria-label="Remove ${esc(p.name)}">${ICON.close()}</button>` : ''}
+              </li>`).join('')}
+          </ul>
+          ${isHost
+            ? `<button type="button" class="btn primary wide" data-action="start" ${missing ? 'disabled' : ''}>${missing ? `Waiting for ${missing} more player${missing === 1 ? '' : 's'}` : 'Start game'}</button>`
+            : `<p class="waiting">Waiting for ${esc(host?.name ?? 'the host')} to start…</p>`}
+        </div>
+      </div>
+      <aside class="side-col">
+        <div class="card">
+          <h3>Game setup</h3>
+          <dl class="setup">
+            <div><dt>Narration</dt><dd>${v.moderated ? `${esc(host?.name ?? 'Host')} moderates` : 'The app narrates'}</dd></div>
+            <div><dt>Roles</dt><dd>${roleMix(players.length) || `Needs ${MIN_PLAYERS}+ players`}</dd></div>
+          </dl>
+          <div class="setting">
+            <span class="label">Discussion time</span>
+            <div class="seg" role="group" aria-label="Discussion time">
+              ${dayOptions.map((d) => `<button type="button" data-action="day" data-value="${d}" aria-pressed="${s.day === d}" ${isHost ? '' : 'disabled'}>${d / 60}m</button>`).join('')}
+            </div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" data-action="reveal" ${s.reveal ? 'checked' : ''} ${isHost ? '' : 'disabled'} />
+            <span>Reveal roles when players are out</span>
+          </label>
+        </div>
+        <button type="button" class="btn ghost wide" data-action="leave">Leave room</button>
+      </aside>
+    </section>`;
+}
+
+function phaseMeta(v: View): { icon: string; label: string } {
+  switch (v.phase) {
+    case 'night': return { icon: ICON.moon(18), label: `Night ${v.round}` };
+    case 'day': return { icon: ICON.sun(18), label: `Day ${v.round}` };
+    case 'vote': return { icon: ICON.ballot(18), label: `Vote ${v.round}` };
+    default: return { icon: ICON.trophy(18), label: 'Game over' };
+  }
+}
+
+function pickGrid(v: View, options: Player[], selected: number | null, opts: { action: string; marks?: Map<number, string[]>; disabled?: boolean; counts?: Map<number, number>; lockSelf?: boolean }): string {
+  return `<div class="picks" role="group">
+    ${options.map((p) => {
+      const marks = opts.marks?.get(p.seat) ?? [];
+      const count = opts.counts?.get(p.seat) ?? 0;
+      const self = opts.lockSelf && p.seat === v.me.seat;
+      return `<button type="button" class="pick${selected === p.seat ? ' sel' : ''}${self ? ' self' : ''}" data-action="${opts.action}" data-seat="${p.seat}"
+        aria-pressed="${selected === p.seat}" ${opts.disabled || self ? 'disabled' : ''}>
+        ${avatar(p, ' lg')}
+        <span class="pick-name">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
+        ${opts.counts ? `<span class="tally" aria-label="${count} vote${count === 1 ? '' : 's'}">${count}</span>` : ''}
+        ${marks.length ? `<span class="marks">${marks.map((m) => esc(m)).join(', ')}</span>` : ''}
+      </button>`;
+    }).join('')}
+  </div>`;
+}
+
+function nightPanel(v: View): string {
+  const me = v.me;
+  const alive = v.players.filter((p) => p.alive && p.role !== 'moderator');
+  const mine = v.actions.find((a) => a.actor === me.seat)?.target ?? null;
+  if (me.role === 'moderator') {
+    const roles = (['mafia', 'doctor', 'detective'] as const).map((role) => {
+      const members = v.players.filter((p) => p.role === role && p.alive);
+      if (!members.length) return '';
+      return members.map((m) => {
+        const pick = v.actions.find((a) => a.actor === m.seat);
+        return `<li>${roleTag(role)}<span>${esc(m.name)}</span><span class="arrow">→</span><strong>${pick ? esc(playerName(pick.target)) : '<em class="pending">choosing…</em>'}</strong></li>`;
+      }).join('');
+    }).join('');
+    return `<div class="panel"><h3>Night actions</h3><ul class="mod-actions">${roles}</ul>
+      <p class="muted">The night ends when everyone has chosen or the timer runs out.</p></div>`;
+  }
+  if (!me.alive || !me.role || me.role === 'villager') {
+    return `<div class="panel sleep">
+      <div class="sleep-icon">${ICON.moon(48)}</div>
+      <h3>${me.alive ? 'Close your eyes' : 'You are out'}</h3>
+      <p class="muted">${me.alive ? 'The Mafia, Doctor and Detective are choosing. Stay quiet until morning.' : 'Watch quietly — no hints on the call.'}</p>
+    </div>`;
+  }
+  if (me.role === 'mafia') {
+    const marks = new Map<number, string[]>();
+    for (const a of v.actions) {
+      if (a.kind !== 'kill' || a.target === null || a.actor === me.seat) continue;
+      marks.set(a.target, [...(marks.get(a.target) ?? []), playerName(a.actor)]);
+    }
+    const partners = v.players.filter((p) => p.role === 'mafia' && p.seat !== me.seat && p.alive);
+    return `<div class="panel"><h3>${ICON.target(18)} Choose your target</h3>
+      <p class="muted">${partners.length ? `Agree with ${partners.map((p) => esc(p.name)).join(' and ')}. A tie is settled at random.` : 'Pick someone to eliminate tonight.'}</p>
+      ${pickGrid(v, alive.filter((p) => p.role !== 'mafia'), mine, { action: 'act', marks })}
+      ${mine !== null ? `<p class="locked">Target: <strong>${esc(playerName(mine))}</strong>. You can change it until night ends.</p>` : ''}</div>`;
+  }
+  if (me.role === 'doctor') {
+    return `<div class="panel"><h3>${ICON.shield(18)} Protect someone</h3>
+      <p class="muted">If the Mafia picks them tonight, they survive. You can pick yourself.</p>
+      ${pickGrid(v, alive, mine, { action: 'act' })}
+      ${mine !== null ? `<p class="locked">Protecting <strong>${esc(playerName(mine))}</strong>.</p>` : ''}</div>`;
+  }
+  return `<div class="panel"><h3>${ICON.search(18)} Investigate someone</h3>
+    <p class="muted">You'll learn at dawn whether they are Mafia.</p>
+    ${pickGrid(v, alive.filter((p) => p.seat !== me.seat), mine, { action: 'act' })}
+    ${mine !== null ? `<p class="locked">Investigating <strong>${esc(playerName(mine))}</strong>.</p>` : ''}</div>`;
+}
+
+function nightResult(v: View): string {
+  const entry = last(v.log.filter((l) => l.round === v.round && ['death', 'saved', 'quiet'].includes(l.kind)));
+  if (!entry) return '';
+  const icon = entry.kind === 'death' ? ICON.skull(30) : entry.kind === 'saved' ? ICON.shield(30) : ICON.sun(30);
+  return `<div class="headline k-${entry.kind}"><span class="hl-icon">${icon}</span><p>${esc(eventLine(entry, v.players))}</p></div>`;
+}
+
+function checkResult(v: View): string {
+  const check = v.checks.find((c) => c.round === v.round);
+  if (!check || v.me.role !== 'detective') return '';
+  return `<div class="secret ${check.mafia ? 'is-mafia' : 'is-town'}">${ICON.search(18)}
+    <span>Your investigation: <strong>${esc(playerName(check.seat))}</strong> ${check.mafia ? 'is <b>Mafia</b>.' : 'is <b>not</b> Mafia.'}</span></div>`;
+}
+
+function dayPanel(v: View): string {
+  const canSkip = v.me.host;
+  return `<div class="panel">
+    ${nightResult(v)}
+    ${checkResult(v)}
+    <h3>Discuss</h3>
+    <p class="muted">Talk it over on your call. Who is lying? Voting opens when the timer ends.</p>
+    ${canSkip ? '<button type="button" class="btn primary" data-action="advance">Start the vote now</button>' : ''}
+  </div>`;
+}
+
+function votePanel(v: View): string {
+  const me = v.me;
+  const alive = v.players.filter((p) => p.alive && p.role !== 'moderator');
+  const mine = v.votes.find((x) => x.actor === me.seat);
+  const counts = new Map<number, number>();
+  const marks = new Map<number, string[]>();
+  for (const vote of v.votes) {
+    if (vote.target === null) continue;
+    counts.set(vote.target, (counts.get(vote.target) ?? 0) + 1);
+    marks.set(vote.target, [...(marks.get(vote.target) ?? []), playerName(vote.actor)]);
+  }
+  const skips = v.votes.filter((x) => x.target === null).map((x) => playerName(x.actor));
+  const canVote = me.alive && me.role !== 'moderator';
+  return `<div class="panel">
+    <div class="card-head"><h3>${ICON.ballot(18)} Vote someone out</h3><span class="count">${v.votes.length}/${alive.length} voted</span></div>
+    <p class="muted">${canVote ? 'Most votes is out. A tie, or as many skips as top votes, means nobody leaves.' : 'Watching the vote.'}</p>
+    ${pickGrid(v, alive, mine ? mine.target : null, { action: 'act', counts, marks, disabled: !canVote, lockSelf: true })}
+    <div class="skip-row">
+      ${canVote ? `<button type="button" class="btn${mine && mine.target === null ? ' sel' : ''}" data-action="skip" aria-pressed="${!!mine && mine.target === null}">${ICON.skip()} Skip vote</button>` : ''}
+      ${skips.length ? `<span class="muted">Skipped: ${skips.map(esc).join(', ')}</span>` : ''}
+    </div>
+    ${v.moderated && me.role === 'moderator' ? '<button type="button" class="btn primary" data-action="advance">Close the vote</button>' : ''}
+  </div>`;
+}
+
+function overPanel(v: View): string {
+  const town = v.winner === 'town';
+  const mine = v.me.role;
+  const won = mine && mine !== 'moderator' ? (ROLE_INFO[mine].team === v.winner) : null;
+  return `<div class="panel over ${town ? 'town' : 'mafia'}">
+    <div class="winner">${town ? ICON.sun(40) : ICON.mask(40)}
+      <h3>${town ? 'The town wins' : 'The Mafia wins'}</h3>
+      ${won === null ? '' : `<p>${won ? 'You won.' : 'You lost this one.'}</p>`}</div>
+    <ul class="people reveal-all">
+      ${v.players.filter((p) => p.role !== 'moderator').map((p) => `
+        <li class="person${p.alive ? '' : ' dead'}">${avatar(p)}<span class="pname">${esc(p.name)}</span>${roleTag(p.role)}</li>`).join('')}
+    </ul>
+    <div class="row">
+      ${v.me.host ? '<button type="button" class="btn primary" data-action="rematch">Play again</button>' : `<p class="waiting">Waiting for ${esc(v.players.find((p) => p.host)?.name ?? 'the host')} to start another round…</p>`}
+      <button type="button" class="btn ghost" data-action="leave">Leave</button>
+    </div>
+  </div>`;
+}
+
+function roleCard(v: View): string {
+  const role = v.me.role;
+  if (!role) return '';
+  if (role === 'moderator') {
+    return `<div class="card role-card r-moderator"><div class="role-face">${ROLE_ICON.moderator(26)}<div><p class="eyebrow">You are</p><strong>Moderator</strong></div></div>
+      <p class="muted small">Read the script aloud. You can move night and vote on early.</p>
+      ${v.phase === 'night' ? '<button type="button" class="btn wide" data-action="advance">End the night now</button>' : ''}</div>`;
+  }
+  const partners = role === 'mafia' ? v.players.filter((p) => p.role === 'mafia' && p.seat !== v.me.seat) : [];
+  const roleShown = shownRole || v.phase === 'over';
+  return `<div class="card role-card r-${role}${roleShown ? ' open' : ''}">
+    <button type="button" class="role-toggle" data-action="toggle-role" aria-expanded="${roleShown}">
+      <span class="role-face">${roleShown ? ROLE_ICON[role](26) : ICON.eye(22)}
+        <span><span class="eyebrow">Your role</span><strong>${roleShown ? ROLE_INFO[role].name : 'Tap to reveal'}</strong></span></span>
+    </button>
+    ${roleShown ? `<p class="muted small">${ROLE_INFO[role].blurb}</p>
+      ${partners.length ? `<p class="small">Partners: <strong>${partners.map((p) => esc(p.name)).join(', ')}</strong></p>` : ''}` : ''}
+    ${!v.me.alive && v.phase !== 'over' ? '<p class="out-note">You are out of the game.</p>' : ''}
+  </div>`;
+}
+
+function rosterCard(v: View): string {
+  const players = v.players.filter((p) => p.role !== 'moderator');
+  const alive = players.filter((p) => p.alive).length;
+  return `<div class="card">
+    <div class="card-head"><h3>Players</h3><span class="count">${alive} alive</span></div>
+    <ul class="people compact">
+      ${players.map((p) => `
+        <li class="person${p.alive ? '' : ' dead'}${p.seat === v.me.seat ? ' me' : ''}">
+          ${avatar(p)}<span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
+          ${p.role && (p.seat !== v.me.seat || v.phase === 'over') ? roleTag(p.role) : ''}
+          ${p.alive ? `<span class="dot${p.online ? ' on' : ''}" title="${p.online ? 'Online' : 'Away'}"></span>` : `<span class="out">${ICON.skull(14)}</span>`}
+        </li>`).join('')}
+    </ul>
+  </div>`;
+}
+
+function storyCard(v: View): string {
+  const entries = v.log.filter((l) => l.kind !== 'start' && l.kind !== 'win');
+  if (!entries.length) return '';
+  return `<div class="card"><h3>Story so far</h3><ol class="story">
+    ${entries.slice().reverse().map((l) => `<li class="k-${l.kind}"><span class="when">${l.kind === 'lynch' || l.kind === 'novote' ? 'Day' : 'Night'} ${l.round}</span>${esc(eventLine(l, v.players))}</li>`).join('')}
+  </ol></div>`;
+}
+
+function gameHtml(v: View): string {
+  const meta = phaseMeta(v);
+  const timed = v.phase !== 'over' && v.deadline;
+  const script = phaseScript(v);
+  const panel = v.phase === 'night' ? nightPanel(v) : v.phase === 'day' ? dayPanel(v) : v.phase === 'vote' ? votePanel(v) : overPanel(v);
+  return `
+    <section class="game layout">
+      <div class="main-col">
+        <div class="status card">
+          <div class="status-top">
+            <span class="phase-pill p-${v.phase}">${meta.icon}${meta.label}</span>
+            ${timed ? `<span class="clock"><span id="timer">${fmtTime(remaining())}</span></span>` : ''}
+          </div>
+          ${timed ? '<div class="timer-track"><span id="timer-bar"></span></div>' : ''}
+          ${script ? `<p class="script${v.me.role === 'moderator' ? ' read' : ''}">${v.me.role === 'moderator' ? '<span class="eyebrow">Read aloud</span>' : ''}${esc(script)}</p>` : ''}
+        </div>
+        ${!v.me.alive && v.phase !== 'over' && v.me.role !== 'moderator' ? '<div class="notice">You were eliminated. Keep watching, but no hints on the call.</div>' : ''}
+        ${panel}
+      </div>
+      <aside class="side-col">
+        ${roleCard(v)}
+        ${rosterCard(v)}
+        ${storyCard(v)}
+      </aside>
+    </section>`;
+}
+
+function renderKey(v: View | null): string {
+  if (!v) return `home:${homeTab}`;
+  const { now: _now, ...rest } = v;
+  void _now;
+  return JSON.stringify([rest, shownRole]);
+}
+
+function render(): void {
+  document.body.dataset.phase = view?.phase ?? 'home';
+  const key = renderKey(view);
+  if (key === lastKey) return;
+  lastKey = key;
+  const focusKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-action][data-seat], [data-action]');
+  const focusSelector = focusKey
+    ? `[data-action="${focusKey.dataset.action}"]${focusKey.dataset.seat ? `[data-seat="${focusKey.dataset.seat}"]` : ''}${focusKey.dataset.value ? `[data-value="${focusKey.dataset.value}"]` : ''}`
+    : null;
+  screen.innerHTML = !view ? homeHtml() : view.phase === 'lobby' ? lobbyHtml(view) : gameHtml(view);
+  if (focusSelector) screen.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
+  if (!view) {
+    const focusTarget = screen.querySelector<HTMLInputElement>(homeTab === 'join' && !codeFromUrl() ? '#code' : '#name');
+    if (focusTarget && matchMedia('(hover: hover)').matches) focusTarget.focus({ preventScroll: true });
+  }
+}
+
+// ---------- events ----------
+screen.addEventListener('click', (event) => {
+  const tab = (event.target as HTMLElement).closest<HTMLElement>('[data-tab]');
+  if (tab) {
+    const name = screen.querySelector<HTMLInputElement>('#name')?.value;
+    if (name !== undefined) store.name = name.slice(0, 16);
+    homeTab = tab.dataset.tab === 'join' ? 'join' : 'host';
+    render();
+    return;
+  }
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
+  if (!button || button.disabled || !view || !token) return;
+  const seat = Number(button.dataset.seat);
+  const t = token;
+  switch (button.dataset.action) {
+    case 'act':
+      if (view.phase === 'vote' && seat === view.me.seat) return;
+      void run(async () => apply(await api.act(t, seat), true), button);
+      break;
+    case 'skip':
+      void run(async () => apply(await api.act(t, null), true), button);
+      break;
+    case 'start':
+      void run(async () => apply(await api.host(t, 'start'), true), button);
+      break;
+    case 'advance':
+      void run(async () => apply(await api.host(t, 'advance'), true), button);
+      break;
+    case 'rematch':
+      void run(async () => apply(await api.host(t, 'rematch'), true), button);
+      break;
+    case 'kick':
+      void run(async () => apply(await api.host(t, 'kick', { seat }), true), button);
+      break;
+    case 'day':
+      void run(async () => apply(await api.host(t, 'settings', { day: Number(button.dataset.value) }), true), button);
+      break;
+    case 'toggle-role':
+      shownRole = !shownRole;
+      render();
+      break;
+    case 'share': void share(view.code); break;
+    case 'copy-code': void copy(view.code, 'Room code copied'); break;
+    case 'leave':
+      void run(async () => {
+        await api.leave(t);
+        channel?.ping();
+        leaveLocal('You left the room.');
+      }, button);
+      break;
+  }
+});
+
+screen.addEventListener('change', (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.dataset.action === 'reveal' && view && token) {
+    const t = token;
+    void run(async () => apply(await api.host(t, 'settings', { reveal: input.checked }), true));
+  }
+});
+
+screen.addEventListener('input', (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.id === 'code') input.value = input.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
+});
+
+screen.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.target as HTMLFormElement;
+  const name = (form.querySelector<HTMLInputElement>('#name')?.value ?? '').trim();
+  const code = (form.querySelector<HTMLInputElement>('#code')?.value ?? '').trim().toUpperCase();
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (!name) { toast('Enter your name first.'); form.querySelector<HTMLInputElement>('#name')?.focus(); return; }
+  store.name = name.slice(0, 16);
+  saveStore();
+  if (form.dataset.mode === 'join') {
+    if (!/^[A-Z]{5}$/.test(code)) { toast('Room codes are 5 letters.'); form.querySelector<HTMLInputElement>('#code')?.focus(); return; }
+    if (store.rooms[code]) { enter(code, store.rooms[code]); return; }
+    void run(async () => { const joined = await api.join(code, name); enter(joined.code, joined.token); }, submit);
+  } else {
+    const moderated = form.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value === 'moderator';
+    void run(async () => { const created = await api.create(name, moderated); enter(created.code, created.token); }, submit);
+  }
+});
+
+async function copy(text: string, message: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(message);
+  } catch {
+    toast(text);
+  }
+}
+
+async function share(code: string): Promise<void> {
+  const url = inviteUrl(code);
+  const text = `Join my Mafia game on Tiny Arcade. Room code: ${code}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Mafia — Tiny Arcade', text, url }); return; } catch (error) {
+      if ((error as DOMException)?.name === 'AbortError') return;
+    }
+  }
+  await copy(url, 'Invite link copied');
+}
+
+// ---------- boot ----------
+renderVoice();
+const urlCode = codeFromUrl();
+const resume = urlCode ? store.rooms[urlCode] : last(Object.values(store.rooms));
+if (resume) {
+  token = resume;
+  if (!urlCode) setUrl(Object.keys(store.rooms).find((c) => store.rooms[c] === resume) ?? null);
+  screen.innerHTML = '<div class="loading-screen"><span class="spinner"></span>Rejoining your room…</div>';
+  void refresh();
+} else {
+  render();
+}

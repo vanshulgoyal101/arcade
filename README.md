@@ -29,6 +29,10 @@ No installs or account required. Optional sign-in syncs progress and leaderboard
 
 Word of the Day and Interval remain playable at their own URLs but are not featured on the hub.
 
+**🎭 Mafia** — a party game for 4–12 friends on a call. The host shares a room code, everyone
+joins with just a name, and the app narrates the night (or the host moderates). It keeps no
+scores; rooms are deleted 12 hours after the last move.
+
 Every game has sound, a mute toggle, refined/classic palettes, shareable result cards,
 an optional cloud leaderboard (Google sign-in), and works great on mobile.
 

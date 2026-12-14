@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { scoreGameDirs } from './helpers/games';
 import { createTestDatabase } from '../scripts/db-test.mjs';
 import { securityMigration, tablePermissions } from '../scripts/db-migrate.mjs';
 import { HEADLINE } from '../scripts/db-audit.mjs';
@@ -71,7 +72,7 @@ describe('database security contracts', () => {
   });
 
   it('accepts every shipped game, including the two hidden games', async () => {
-    const games = readdirSync('.').filter(name => existsSync(`${name}/src/main.ts`));
+    const games = scoreGameDirs();
     for (const game of games) {
       expect((await database.query('select arcade_valid_game($1) valid', [game])).rows).toEqual([{ valid: true }]);
     }

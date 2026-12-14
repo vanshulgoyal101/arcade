@@ -11,7 +11,10 @@ import { verifyResultCycles } from './result-lifecycle.mjs';
 import { verifyLayoutStability } from './layout-stability.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const games = readdirSync(root).filter(name => existsSync(resolve(root, name, 'src/main.ts')));
+// Party games keep no scores, so the score-game checks (result overlay, rails,
+// leaderboards) skip them; they get their own smoke check below.
+const PARTY_GAMES = ['mafia'];
+const games = readdirSync(root).filter(name => existsSync(resolve(root, name, 'src/main.ts')) && !PARTY_GAMES.includes(name));
 const artifacts = process.env.ARCADE_SCREENSHOTS;
 if (artifacts) mkdirSync(artifacts, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
@@ -165,6 +168,40 @@ try {
     assert.equal(await hub.locator('#analytics-enabled').count(), 1);
     console.log(`PASS hub ${width}px: no search, fixed order, random, art, layout, privacy navigation`);
     await hub.close();
+    {
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('response', response => { if (response.url().startsWith(base) && response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+      const party = page.locator('.party-card');
+      assert.equal(await party.getAttribute('href'), 'mafia/', 'hub: Play with friends banner links to Mafia');
+      const box = await party.boundingBox();
+      const lastCard = await page.locator('.grid a.card').last().boundingBox();
+      assert(box.y >= lastCard.y + lastCard.height, 'hub: party banner sits below the grid');
+      await party.click();
+      await page.waitForURL(`${base}/mafia/`);
+      errors.length = 0; // the hub's own offline auth bail-out is not Mafia's concern
+      await page.locator('#entry[data-mode="host"]').waitFor();
+      assert.equal(await page.locator('input[name="mode"]').count(), 2);
+      await page.locator('[data-tab="join"]').click();
+      await page.locator('#code').fill('ab1cd!e');
+      assert.equal(await page.locator('#code').inputValue(), 'ABCDE');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `mafia: overflow at ${width}`);
+      const about = await page.locator('.about').boundingBox();
+      assert(about.y >= 900 - 1, 'mafia: About stays below the first screen so screen changes cannot shift it');
+      for (const room of ['?room=ABCDE', '']) {
+        await page.goto(`${base}/mafia/${room}`, { waitUntil: 'networkidle' });
+        await page.locator('#entry').waitFor();
+      }
+      await page.locator('#name').fill('Asha');
+      await page.locator('button[type="submit"]').click();
+      await page.locator('#toast:not(:empty)').waitFor();
+      if (artifacts) await page.screenshot({ path: resolve(artifacts, `mafia-${width}.png`), fullPage: true });
+      assert.deepEqual(errors, [], `mafia ${width}: runtime errors`);
+      console.log(`PASS mafia ${width}px: hub banner, home, join input, offline error, layout`);
+      await page.close();
+    }
     for (const game of games) {
       const page = await context.newPage();
       if (game === '2048') await page.addInitScript(() => { Math.random = () => 0.5; });

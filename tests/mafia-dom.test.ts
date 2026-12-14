@@ -1,0 +1,237 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mountGame, click, gameEnv } from './helpers/dom';
+import type { View, Player, Role } from '../mafia/src/api';
+
+const api = vi.hoisted(() => ({
+  create: vi.fn(),
+  join: vi.fn(),
+  state: vi.fn(),
+  act: vi.fn(),
+  host: vi.fn(),
+  leave: vi.fn(),
+}));
+
+vi.mock('../mafia/src/api', () => ({
+  api,
+  live: vi.fn(async () => ({ ping() {}, close() {}, connected: false })),
+  ApiError: class ApiError extends Error {
+    code: string;
+    constructor(code: string, message = code) { super(message); this.code = code; }
+  },
+}));
+
+const TOK = '11111111-2222-3333-4444-555555555555';
+const NAMES = ['Asha', 'Bilal', 'Chen', 'Dev', 'Esme'];
+
+function player(seat: number, overrides: Partial<Player> = {}): Player {
+  return { seat, name: NAMES[seat - 1], host: seat === 1, alive: true, online: true, role: null, ...overrides };
+}
+
+function makeView(overrides: Partial<View> = {}): View {
+  return {
+    code: 'ABCDE',
+    channel: '00000000-0000-0000-0000-000000000000',
+    phase: 'lobby',
+    round: 0,
+    version: 1,
+    moderated: false,
+    settings: { day: 180, night: 45, vote: 60, reveal: true },
+    winner: null,
+    now: Date.now(),
+    deadline: null,
+    me: { seat: 1, name: 'Asha', host: true, role: null, alive: true },
+    players: NAMES.map((_, i) => player(i + 1)),
+    actions: [],
+    votes: [],
+    checks: [],
+    log: [],
+    ...overrides,
+  };
+}
+
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+const load = (seed?: () => void) => mountGame(() => import('../mafia/src/main.ts'), seed);
+
+const rejoin = (view: View) => {
+  api.state.mockResolvedValue(view);
+  return load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: view.me.name, rooms: { [view.code]: TOK } })));
+};
+
+describe('mafia/dom', () => {
+  gameEnv();
+
+  beforeEach(() => {
+    for (const fn of Object.values(api)) fn.mockReset();
+    globalThis.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia;
+    history.replaceState(null, '', '/mafia/');
+  });
+
+  it('boots on the host form with both narration modes', async () => {
+    const app = await load();
+    expect(app.querySelector('#entry')?.getAttribute('data-mode')).toBe('host');
+    expect(app.querySelectorAll('input[name="mode"]').length).toBe(2);
+    expect(app.querySelectorAll('.roles-legend li').length).toBe(4);
+  });
+
+  it('opens the join tab when the link carries a room code', async () => {
+    history.replaceState(null, '', '/mafia/?room=xyzab');
+    const app = await load();
+    expect(app.querySelector<HTMLInputElement>('#code')?.value).toBe('XYZAB');
+  });
+
+  it('requires a name before creating a room', async () => {
+    const app = await load();
+    app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(api.create).not.toHaveBeenCalled();
+    expect(app.querySelector('#toast')?.textContent).toMatch(/name/i);
+  });
+
+  it('creates a moderated room and lands in the lobby', async () => {
+    api.create.mockResolvedValue({ code: 'ABCDE', token: TOK });
+    api.state.mockResolvedValue(makeView({ moderated: true }));
+    const app = await load();
+    app.querySelector<HTMLInputElement>('#name')!.value = 'Asha';
+    app.querySelector<HTMLInputElement>('input[value="moderator"]')!.checked = true;
+    app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(api.create).toHaveBeenCalledWith('Asha', true);
+    expect(location.search).toBe('?room=ABCDE');
+    expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms.ABCDE).toBe(TOK);
+    expect(app.querySelectorAll('.code-tiles span').length).toBe(5);
+    expect(app.querySelector('.badge.host')?.textContent).toMatch(/Moderator/);
+  });
+
+  it('validates the room code before joining', async () => {
+    const app = await load();
+    click(app.querySelector('[data-tab="join"]')!);
+    app.querySelector<HTMLInputElement>('#name')!.value = 'Bilal';
+    app.querySelector<HTMLInputElement>('#code')!.value = 'AB';
+    app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(api.join).not.toHaveBeenCalled();
+    expect(app.querySelector('#toast')?.textContent).toMatch(/5 letters/);
+  });
+
+  it('lets the host start once four players are in', async () => {
+    api.host.mockResolvedValue(makeView());
+    const app = await rejoin(makeView());
+    await flush();
+    const start = app.querySelector<HTMLButtonElement>('[data-action="start"]')!;
+    expect(start.disabled).toBe(false);
+    expect(app.querySelectorAll('[data-action="kick"]').length).toBe(4);
+    click(start);
+    await flush();
+    expect(api.host).toHaveBeenCalledWith(TOK, 'start');
+  });
+
+  it('blocks starting with too few players and hides host controls from guests', async () => {
+    const few = makeView({ players: NAMES.slice(0, 3).map((_, i) => player(i + 1)) });
+    let app = await rejoin(few);
+    await flush();
+    expect(app.querySelector<HTMLButtonElement>('[data-action="start"]')!.disabled).toBe(true);
+    expect(app.querySelector('[data-action="start"]')!.textContent).toMatch(/1 more player/);
+
+    app = await rejoin(makeView({ me: { seat: 2, name: 'Bilal', host: false, role: null, alive: true } }));
+    await flush();
+    expect(app.querySelector('[data-action="start"]')).toBeNull();
+    expect(app.querySelector('[data-action="kick"]')).toBeNull();
+    expect(app.querySelector('.waiting')?.textContent).toMatch(/Asha/);
+  });
+
+  const night = (role: Role, players: Player[] = NAMES.map((_, i) => player(i + 1))) =>
+    makeView({
+      phase: 'night', round: 1, version: 3, deadline: Date.now() + 45000,
+      me: { seat: 2, name: 'Bilal', host: false, role, alive: true },
+      players: players.map((p) => (p.seat === 2 ? { ...p, role } : p)),
+      log: [{ round: 1, kind: 'start', seat: null, role: null }],
+    });
+
+  it('shows the role reveal and hides other players\u2019 roles from a villager', async () => {
+    const app = await rejoin(night('villager'));
+    await flush();
+    expect(app.querySelector('.panel.sleep')).not.toBeNull();
+    expect(app.querySelectorAll('[data-action="act"]').length).toBe(0);
+    expect(app.querySelectorAll('.people .role-tag, .people [class*="tag"]').length).toBe(0);
+    expect(app.querySelector('#reveal')?.textContent).toMatch(/Villager/);
+  });
+
+  it('lets the Mafia pick only non-Mafia targets and see partner picks', async () => {
+    const players = NAMES.map((_, i) => player(i + 1));
+    players[3] = { ...players[3], role: 'mafia' };
+    const view = night('mafia', players);
+    view.actions = [{ actor: 4, kind: 'kill', target: 3 }];
+    api.act.mockResolvedValue(view);
+    const app = await rejoin(view);
+    await flush();
+    const seats = [...app.querySelectorAll<HTMLElement>('[data-action="act"]')].map((b) => Number(b.dataset.seat));
+    expect(seats).toEqual([1, 3, 5]);
+    expect(app.querySelector('[data-seat="3"] .marks')?.textContent).toBe('Dev');
+    click(app.querySelector('[data-action="act"][data-seat="5"]')!);
+    await flush();
+    expect(api.act).toHaveBeenCalledWith(TOK, 5);
+  });
+
+  it('lets the Doctor protect anyone including themselves', async () => {
+    const app = await rejoin(night('doctor'));
+    await flush();
+    expect(app.querySelectorAll('[data-action="act"]').length).toBe(5);
+  });
+
+  it('keeps the Detective from investigating themselves', async () => {
+    const app = await rejoin(night('detective'));
+    await flush();
+    const seats = [...app.querySelectorAll<HTMLElement>('[data-action="act"]')].map((b) => Number(b.dataset.seat));
+    expect(seats).not.toContain(2);
+    expect(seats.length).toBe(4);
+  });
+
+  it('tallies votes and disables voting for yourself', async () => {
+    const view = makeView({
+      phase: 'vote', round: 1, version: 5, deadline: Date.now() + 60000,
+      me: { seat: 2, name: 'Bilal', host: false, role: 'villager', alive: true },
+      votes: [{ actor: 1, target: 3 }, { actor: 4, target: 3 }, { actor: 5, target: null }],
+    });
+    const app = await rejoin(view);
+    await flush();
+    expect(app.querySelector('[data-seat="3"] .tally')?.textContent).toBe('2');
+    expect(app.querySelector('.count')?.textContent).toMatch('3/5');
+    expect(app.querySelector<HTMLButtonElement>('[data-action="act"][data-seat="2"]')!.disabled).toBe(true);
+    expect(app.querySelector<HTMLButtonElement>('[data-action="act"][data-seat="3"]')!.disabled).toBe(false);
+    expect(app.querySelector('.skip-row')?.textContent).toMatch(/Esme/);
+  });
+
+  it('escapes player names everywhere', async () => {
+    const view = makeView({ players: [player(1), player(2, { name: '<img src=x onerror=alert(1)>' }), player(3), player(4)] });
+    const app = await rejoin(view);
+    await flush();
+    expect(app.querySelector('img[src="x"]')).toBeNull();
+    expect(app.textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+
+  it('reveals every role and offers a rematch when the game is over', async () => {
+    const roles: Role[] = ['villager', 'mafia', 'doctor', 'detective', 'villager'];
+    const view = makeView({
+      phase: 'over', round: 2, version: 9, winner: 'town',
+      me: { seat: 1, name: 'Asha', host: true, role: 'villager', alive: true },
+      players: NAMES.map((_, i) => player(i + 1, { role: roles[i], alive: i !== 1 })),
+      log: [{ round: 2, kind: 'lynch', seat: 2, role: 'mafia' }, { round: 2, kind: 'win', seat: null, role: 'town' }],
+    });
+    const app = await rejoin(view);
+    await flush();
+    expect(app.querySelector('.winner h3')?.textContent).toBe('The town wins');
+    expect(app.querySelector('.winner p')?.textContent).toBe('You won.');
+    expect(app.querySelectorAll('.reveal-all li').length).toBe(5);
+    expect(app.querySelector('[data-action="rematch"]')).not.toBeNull();
+  });
+
+  it('drops a stale seat and returns home when the room is gone', async () => {
+    const { ApiError } = await import('../mafia/src/api');
+    api.state.mockRejectedValue(new ApiError('not_in_room'));
+    const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: 'Asha', rooms: { ABCDE: TOK } })));
+    await flush();
+    expect(app.querySelector('#entry')).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms).toEqual({});
+  });
+});
