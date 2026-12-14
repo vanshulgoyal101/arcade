@@ -46,6 +46,7 @@ export interface View {
 }
 
 const MESSAGES: Record<string, string> = {
+  phase_closed: 'Too late — that phase had already ended.',
   name_required: 'Enter a name first.',
   name_taken: 'Someone in this room already has that name.',
   room_not_found: 'No room with that code. Check it and try again.',
@@ -99,7 +100,8 @@ export const api = {
     rpc<{ code: string; token: string }>('mafia_create', { p_name: name, p_moderated: moderated }),
   join: (code: string, name: string) => rpc<{ code: string; token: string }>('mafia_join', { p_code: code, p_name: name }),
   state: (token: string) => rpc<View>('mafia_state', { p_token: token }),
-  act: (token: string, target: number | null) => rpc<View>('mafia_act', { p_token: token, p_target: target }),
+  act: (token: string, target: number | null, phase: Phase, round: number) =>
+    rpc<View>('mafia_act', { p_token: token, p_target: target, p_phase: phase, p_round: round }),
   host: (token: string, command: 'settings' | 'kick' | 'start' | 'rematch' | 'advance', arg: object = {}) =>
     rpc<View>('mafia_host', { p_token: token, p_command: command, p_arg: arg }),
   leave: (token: string) => rpc<null>('mafia_leave', { p_token: token }),

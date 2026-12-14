@@ -338,15 +338,17 @@ begin
   if not found then
     raise exception 'not_in_room' using errcode = '28000';
   end if;
-  if me.seen_at < now() - interval '8 seconds' then
-    update public.mafia_players set seen_at = now() where token = p_token;
-  end if;
   select * into r from public.mafia_rooms where id = me.room;
   if r.phase in ('night', 'day', 'vote') and r.deadline <= now() then
     select * into r from public.mafia_rooms where id = me.room for update;
     if r.phase in ('night', 'day', 'vote') and r.deadline <= now() then
       perform public.mafia_step(r.id);
     end if;
+  end if;
+  -- Touch the player row only after any room lock, matching mafia_step's
+  -- room-then-player order so concurrent polls cannot deadlock.
+  if me.seen_at < now() - interval '8 seconds' then
+    update public.mafia_players set seen_at = now() where token = p_token;
   end if;
   return public.mafia_view(p_token);
 end;
@@ -427,7 +429,12 @@ begin
 end;
 $$;
 
-create or replace function public.mafia_act(p_token uuid, p_target integer)
+-- p_phase/p_round name the screen the player acted on. An action aimed at a
+-- phase that has already closed (a late vote landing in the next night) is
+-- rejected with phase_closed instead of being recorded as a night action. Older clients that omit
+-- them keep the previous behaviour.
+drop function if exists public.mafia_act(uuid, integer);
+create or replace function public.mafia_act(p_token uuid, p_target integer, p_phase text default null, p_round integer default null)
 returns jsonb
 language plpgsql
 security definer
@@ -449,6 +456,9 @@ begin
     -- Too late: settle the phase and hand back the fresh view instead.
     perform public.mafia_step(r.id);
     return public.mafia_view(p_token);
+  end if;
+  if (p_phase is not null and p_phase is distinct from r.phase) or (p_round is not null and p_round is distinct from r.round) then
+    raise exception 'phase_closed' using errcode = '55000';
   end if;
   if not me.alive or me.role is null or me.role = 'moderator' then
     raise exception 'cannot_act' using errcode = '42501';
@@ -546,11 +556,11 @@ $$;
 revoke execute on function public.mafia_clean_name(text), public.mafia_step(uuid), public.mafia_view(uuid)
   from public, anon, authenticated;
 revoke execute on function public.mafia_create(text, boolean), public.mafia_join(text, text),
-  public.mafia_state(uuid), public.mafia_host(uuid, text, jsonb), public.mafia_act(uuid, integer),
+  public.mafia_state(uuid), public.mafia_host(uuid, text, jsonb), public.mafia_act(uuid, integer, text, integer),
   public.mafia_leave(uuid)
   from public;
 grant execute on function public.mafia_create(text, boolean), public.mafia_join(text, text),
-  public.mafia_state(uuid), public.mafia_host(uuid, text, jsonb), public.mafia_act(uuid, integer),
+  public.mafia_state(uuid), public.mafia_host(uuid, text, jsonb), public.mafia_act(uuid, integer, text, integer),
   public.mafia_leave(uuid)
   to anon, authenticated;
 commit;

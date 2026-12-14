@@ -170,7 +170,20 @@ describe('mafia/dom', () => {
     expect(app.querySelector('[data-seat="3"] .marks')?.textContent).toBe('Dev');
     click(app.querySelector('[data-action="act"][data-seat="5"]')!);
     await flush();
-    expect(api.act).toHaveBeenCalledWith(TOK, 5);
+    expect(api.act).toHaveBeenCalledWith(TOK, 5, 'night', 1);
+  });
+
+  it('explains a pick that lands after the phase closed and refreshes', async () => {
+    const { ApiError } = await import('../mafia/src/api');
+    const app = await rejoin(night('doctor'));
+    await flush();
+    api.act.mockRejectedValue(new ApiError('phase_closed', 'Too late — that phase had already ended.'));
+    const calls = api.state.mock.calls.length;
+    click(app.querySelector('[data-action="act"][data-seat="3"]')!);
+    await flush();
+    await flush();
+    expect(app.querySelector('#toast')?.textContent).toMatch(/Too late/);
+    expect(api.state.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it('lets the Doctor protect anyone including themselves', async () => {

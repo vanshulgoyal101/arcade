@@ -165,7 +165,8 @@ describe('mafia database', () => {
     expect((await state(game.tokenOf('villager'))).checks).toEqual([]);
     await fails('mafia_act($1, $2)', [game.bySeat.get(villagers[0])!.token, mafia], 'cannot_act');
 
-    await fails('mafia_host($1, $2)', [game.tokenOf('mafia'), 'advance'], 'host_only');
+    const guest = [...game.bySeat].find(([seat, p]) => p.token !== game.tokens[0] && seat !== villagers[0])![1].token;
+    await fails('mafia_host($1, $2)', [guest, 'advance'], 'host_only');
     const vote = await host(game.tokens[0], 'advance');
     expect(vote.phase).toBe('vote');
     await act(game.tokenOf('doctor'), mafia);
@@ -219,6 +220,17 @@ describe('mafia database', () => {
     // seats[0] has two votes but two players skipped, so the town holds back.
     expect(result.log.at(-1)).toMatchObject({ kind: 'novote' });
     expect(result.players.every((p) => p.alive)).toBe(true);
+  });
+
+  it('drops an action aimed at a phase that has already closed', async () => {
+    const game = await started();
+    const doctor = game.tokenOf('doctor');
+    const target = game.seatOf('villager');
+    // The room is at night 1; a vote click from the screen of "vote 0" arrives late.
+    await fails('mafia_act($1, $2, $3, $4)', [doctor, target, 'vote', 0], 'phase_closed');
+    expect((await state(doctor)).actions).toEqual([]);
+    const onTime = await call<View>('mafia_act($1, $2, $3, $4)', [doctor, target, 'night', 1]);
+    expect(onTime.actions).toMatchObject([{ kind: 'save', target }]);
   });
 
   it('hands mafia the win at parity and hides roles of the dead when reveal is off', async () => {

@@ -624,13 +624,24 @@ screen.addEventListener('click', (event) => {
   if (!button || button.disabled || !view || !token) return;
   const seat = Number(button.dataset.seat);
   const t = token;
+  const act = (target: number | null) => {
+    const { phase, round } = view!;
+    void run(async () => {
+      try {
+        apply(await api.act(t, target, phase, round), true);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'phase_closed') void refresh();
+        throw error;
+      }
+    }, button);
+  };
   switch (button.dataset.action) {
     case 'act':
       if (view.phase === 'vote' && seat === view.me.seat) return;
-      void run(async () => apply(await api.act(t, seat), true), button);
+      act(seat);
       break;
     case 'skip':
-      void run(async () => apply(await api.act(t, null), true), button);
+      act(null);
       break;
     case 'start':
       void run(async () => apply(await api.host(t, 'start'), true), button);
