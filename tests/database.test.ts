@@ -81,6 +81,7 @@ describe('database security contracts', () => {
     await authenticate();
     await database.query("select submit_score('wordle', 3, $1::jsonb)", [JSON.stringify(blob)]);
     expect((await database.query('select data from restore_my_scores()')).rows).toEqual([{ data: null }]);
+    expect((await database.query("select game, data from restore_my_score('wordle')")).rows).toEqual([{ game: 'wordle', data: null }]);
   });
 
   it('keeps competition ranking for ties and excludes zero-score backups', async () => {
@@ -186,6 +187,25 @@ describe('database security contracts', () => {
     `);
     const response = await database.query<{ board: { wordle: { top: unknown[] } } }>("select arcade_leaderboard(array['wordle'], 2147483647) board");
     expect(response.rows[0].board.wordle.top.length).toBeLessThanOrEqual(50);
+  });
+
+  it.each([
+    ['a:panda', 'a:panda'],
+    ['🦊', '🦊'],
+    ['https://lh3.googleusercontent.com/a/ACg8oc_x-Y=s96-c', 'https://lh3.googleusercontent.com/a/ACg8oc_x-Y=s96-c'],
+    ['https://evil.example/px.gif', null],
+    ['http://lh3.googleusercontent.com/a/x', null],
+    ['https://lh3.googleusercontent.com.evil.example/a', null],
+    ['https://lh3.googleusercontent.com/a/x"onerror=alert(1)', null],
+    ['javascript:alert(1)', null],
+    ['plain text', null],
+    ['🦊'.repeat(20), null],
+  ])('only stores public-safe avatars on profiles and scores (%s)', async (avatar, expected) => {
+    await authenticate();
+    await database.query('insert into arcade_profiles (user_id, avatar) values ($1, $2)', [firstUser, avatar]);
+    await database.query("insert into arcade_scores (user_id, game, best, avatar_url) values ($1, 'echo', 1, $2)", [firstUser, avatar]);
+    expect((await database.query('select avatar from arcade_profiles')).rows).toEqual([{ avatar: expected }]);
+    expect((await database.query('select avatar_url from arcade_scores')).rows).toEqual([{ avatar_url: expected }]);
   });
 
   it('filters unsupported games from leaderboard requests', async () => {

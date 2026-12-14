@@ -7,6 +7,7 @@ import { digitShareText, digitShareCard, shareResult, shareToast } from './share
 import { canvasToBlob } from '../../shared/card';
 import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { ICON_DIGIT_SPAN, muteIcon, ICON_TROPHY } from '../../shared/icons';
+import { mountRails } from '../../shared/layout';
 
 const game = new DigitGame();
 sfx.setMuted(game.store.muted);
@@ -266,3 +267,5 @@ renderMute();
 renderHud();
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('digit-span').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderHud(); } });
+
+mountRails('digit-span', [['0–9', 'Enter a digit'], ['Backspace', 'Delete a digit'], ['Enter', 'Submit'], ['Esc', 'Close the result']]);

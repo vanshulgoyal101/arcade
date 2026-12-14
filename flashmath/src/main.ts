@@ -9,6 +9,7 @@ import { canvasToBlob } from '../../shared/card';
 import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { answerHtml } from '../../shared/reveal';
 import { ICON_FLASHMATH, muteIcon, ICON_TROPHY } from '../../shared/icons';
+import { mountRails } from '../../shared/layout';
 
 const game = new MathGame();
 sfx.setMuted(game.store.muted);
@@ -279,3 +280,5 @@ renderMute();
 start();
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('flashmath').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderHud(); } });
+
+mountRails('flashmath', [['0–9', 'Type the answer'], ['Backspace', 'Delete a digit'], ['Enter', 'Submit'], ['Esc', 'Close the result']]);

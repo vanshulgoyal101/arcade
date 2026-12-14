@@ -10,6 +10,7 @@ import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { answerHtml } from '../../shared/reveal';
 import { ICON_WHERE, muteIcon, livesHtml, ICON_TROPHY } from '../../shared/icons';
 import { loadStore } from './storage';
+import { mountRails } from '../../shared/layout';
 
 const game = new WhereGame();
 const MUTE_KEY = 'where.muted';
@@ -263,3 +264,5 @@ renderMute();
 startGame();
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('where').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderHud(); } });
+
+mountRails('where', [['Tab', 'Move between buttons'], ['Enter / Space', 'Press the focused button'], ['Esc', 'Close the result']]);

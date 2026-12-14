@@ -73,6 +73,21 @@ $$;
 revoke execute on function public.restore_my_scores() from public, anon;
 grant execute on function public.restore_my_scores() to authenticated;
 
+-- Game pages only need their own blob. Keeping this separate from the hub's
+-- all-game restore avoids downloading every save on each game navigation.
+create or replace function public.restore_my_score(p_game text)
+returns table (game text, best integer, data jsonb)
+language sql
+security definer
+set search_path = public
+as $$
+  select game, best, data
+  from public.arcade_scores
+  where user_id = auth.uid() and game = p_game and public.arcade_valid_game(p_game);
+$$;
+revoke execute on function public.restore_my_score(text) from public, anon;
+grant execute on function public.restore_my_score(text) to authenticated;
+
 -- Whole leaderboard in ONE round trip: per-game top N (by best desc) plus the
 -- caller's own best + rank. Replaces ~20 client REST calls (which the browser
 -- throttles to 6 at a time) so the leaderboard loads instantly. SECURITY DEFINER
@@ -116,12 +131,12 @@ $$;
 grant execute on function public.arcade_leaderboard(text[], int) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- Player profile: an editable display name + avatar (emoji or Google photo URL).
+-- Player profile: an editable display name + avatar (coded, emoji or Google photo URL).
 -- Kept separate so a player has an identity even before setting any score.
 create table if not exists public.arcade_profiles (
   user_id      uuid        primary key references auth.users (id) on delete cascade,
   display_name text,
-  avatar       text,                        -- an emoji like "🐼" or an https photo URL
+  avatar       text,                        -- "a:<id>", an emoji like "🐼", or a Google photo URL
   theme        text,                        -- 'classic' | 'refined' (synced colour theme)
   updated_at   timestamptz not null default now()
 );
@@ -213,6 +228,26 @@ $$;
 revoke execute on function public.submit_score(text, integer, jsonb) from public, anon;
 grant execute on function public.submit_score(text, integer, jsonb) to authenticated;
 
+-- Avatars are publicly rendered on the leaderboard, so only allow values that
+-- can't make viewers fetch attacker-controlled URLs (IP/UA tracking): a coded
+-- "a:<id>" avatar, a Google profile photo, or a short non-ASCII emoji string.
+-- Anything else is dropped (the client falls back to its default avatar).
+create or replace function public.arcade_safe_avatar(p_avatar text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when p_avatar is null or p_avatar = '' then null
+    when p_avatar ~ '^a:[a-z0-9-]{1,24}$' then p_avatar
+    when char_length(p_avatar) <= 512
+      and p_avatar ~ '^https://lh[3-6]\.googleusercontent\.com/[A-Za-z0-9._~/=+%-]+$' then p_avatar
+    when char_length(p_avatar) <= 16 and p_avatar !~ '[ -~[:cntrl:]]' then p_avatar
+    else null
+  end;
+$$;
+
 -- Enforce the per-game caps and a blob-size limit on EVERY write path — the
 -- RPC above AND any direct upsert a client makes (RLS lets a user write their
 -- own rows, so without this a forged `best` or an oversized `data` blob would
@@ -246,7 +281,7 @@ begin
   -- Bound the free-text identity fields so a direct upsert can't store an
   -- oversized display name (leaderboard layout abuse), avatar or game slug.
   new.display_name := left(new.display_name, 24);
-  new.avatar_url   := left(new.avatar_url, 512);
+  new.avatar_url   := public.arcade_safe_avatar(new.avatar_url);
   new.game         := left(new.game, 32);
   return new;
 end;
@@ -267,7 +302,7 @@ set search_path = public
 as $$
 begin
   new.display_name := left(new.display_name, 24);
-  new.avatar       := left(new.avatar, 512);
+  new.avatar       := public.arcade_safe_avatar(new.avatar);
   return new;
 end;
 $$;
@@ -279,4 +314,3 @@ create trigger arcade_profiles_guard
 
 -- The daily-challenge boards were never shipped; drop the unused table.
 drop table if exists public.arcade_daily cascade;
-

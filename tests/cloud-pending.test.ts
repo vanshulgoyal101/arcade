@@ -1,5 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readPending, queuePending, unqueuePending, submitScore, getRank, mountRank } from '../shared/cloud';
+
+// Simulate an unreachable backend: the self-hosted SDK fails to load.
+vi.mock('/assets/vendor/supabase.js', () => { throw new Error('offline'); });
 
 const KEY = 'arcade.pending.v1';
 // supabase-js persists the session here; cloud.ts reads it to tell "signed in on

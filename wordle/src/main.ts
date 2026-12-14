@@ -7,6 +7,7 @@ import { ICON_WORDLE, ICON_STATS, muteIcon } from '../../shared/icons';
 import { WordleGame, WORD_LENGTH, MAX_GUESSES, type Tile } from './game';
 import { loadStore, winPercent } from './storage';
 import { wordleShareCard, shareResult, shareToast } from './share';
+import { mountRails } from '../../shared/layout';
 
 const game = new WordleGame();
 const MUTE_KEY = 'wordle.muted';
@@ -358,3 +359,5 @@ renderMute();
 renderCurrentRow();
 // On load, pull this player's saved stats down from the cloud (signed-in only).
 void restoreGame('wordle').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); } });
+
+mountRails('wordle', [['A–Z', 'Type a letter'], ['Enter', 'Submit the guess'], ['Backspace', 'Delete a letter'], ['Esc', 'Close the result']]);

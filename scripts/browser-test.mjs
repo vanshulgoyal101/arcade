@@ -75,7 +75,7 @@ try {
   }
   for (const width of [1280, 390, 320]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
-    await context.route('https://esm.sh/**', route => route.fulfill({ contentType: 'text/javascript', body: 'export function createClient(){throw new Error("Cloud intentionally unavailable in offline browser test")}' }));
+    await context.route('**/assets/vendor/supabase.js', route => route.fulfill({ contentType: 'text/javascript', body: 'export function createClient(){throw new Error("Cloud intentionally unavailable in offline browser test")}' }));
     await context.route('https://*.supabase.co/**', route => route.fulfill({ status: 204 }));
     const hub = await context.newPage();
     await hub.addInitScript(() => { Math.random = () => 0; });
@@ -121,8 +121,12 @@ try {
         const context = canvas.getContext('2d');
         return context && !context.getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0);
       })), false, `${game}: blank canvas`);
+      // Wide screens pin About open in the side rail; a click must still toggle it.
+      const aboutOpen = await page.locator('.about details').getAttribute('open') !== null;
+      assert.equal(aboutOpen, await page.evaluate(() => document.body.classList.contains('rails-on')), `${game}: About should start open only with side rails`);
       await page.locator('.about summary').click();
-      assert(await page.locator('.about details').getAttribute('open') !== null);
+      assert.equal(await page.locator('.about details').getAttribute('open') !== null, !aboutOpen, `${game}: About did not toggle`);
+      assert.equal(await page.locator('.rail .rail-game').count() > 0, true, `${game}: missing More games rail`);
       if (game === '2048') {
         const before = await page.locator('#board').innerHTML();
         for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown']) await page.keyboard.press(key, { delay: 200 });
@@ -223,7 +227,7 @@ try {
   }
   for (const width of [1280, 390, 320]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
-    await context.route('https://esm.sh/**', route => route.fulfill({
+    await context.route('**/assets/vendor/supabase.js', route => route.fulfill({
       contentType: 'text/javascript',
       body: `export function createClient() { return { auth: {
         getSession: async () => ({ data: { session: location.pathname === '/stats/' ? { user: { id: 'browser-owner' } } : null } }),

@@ -18,6 +18,7 @@ import { canvasToBlob } from '../../shared/card';
 import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { answerHtml } from '../../shared/reveal';
 import { ICON_WORD, muteIcon, livesHtml, ICON_TROPHY } from '../../shared/icons';
+import { mountRails } from '../../shared/layout';
 
 const store = loadStore();
 const MUTE_KEY = 'word.muted';
@@ -380,3 +381,5 @@ void restoreGame('word').then((updated) => {
     renderHud();
   }
 });
+
+mountRails('word', [['Tab', 'Move between buttons'], ['Enter / Space', 'Press the focused button'], ['Esc', 'Close the result']]);

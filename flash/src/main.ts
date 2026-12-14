@@ -9,6 +9,7 @@ import { canvasToBlob } from '../../shared/card';
 import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { ICON_FLASH, muteIcon, ICON_TROPHY } from '../../shared/icons';
 import { loadStore } from './storage';
+import { mountRails } from '../../shared/layout';
 
 const game = new FlashGame();
 const MUTE_KEY = 'flash.muted';
@@ -375,3 +376,5 @@ renderLifetime();
 showPanel('ready');
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('flash').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderHud(); renderLifetime(); } });
+
+mountRails('flash', [['Tab', 'Move between buttons'], ['Enter / Space', 'Press the focused button'], ['Esc', 'Close the result']]);

@@ -212,9 +212,24 @@ describe('hub score sync', () => {
     const factory = new Function('AV', 'esc', `${between('function isUrl', '// Hand-drawn')} return avatarHtml;`);
     const render = factory({ panda: '<circle />' }, (value: unknown) => String(value));
     for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
-      expect(render(`a:${id}`, 'avatar')).not.toContain('<svg');
+      const html = render(`a:${id}`, 'avatar');
+      expect(html).not.toMatch(/function|\[object/);
+      expect(html).toContain('<circle />'); // falls back to the default avatar
     }
     expect(render('a:panda', 'avatar')).toContain('<circle />');
+  });
+
+  it('only loads Google profile photos as remote avatar images', () => {
+    const factory = new Function('AV', 'esc', `${between('function isUrl', '// Hand-drawn')} return avatarHtml;`);
+    const render = factory({ panda: '<circle />' }, (value: unknown) => String(value));
+    expect(render('https://lh3.googleusercontent.com/a/ACg8oc=s96-c', 'av')).toContain('<img');
+    for (const forged of ['https://evil.example/px.gif', 'http://lh3.googleusercontent.com/a/x',
+      'https://lh3.googleusercontent.com.evil.example/a', 'javascript:alert(1)', 'data:image/svg+xml,x']) {
+      const html = render(forged, 'av');
+      expect(html, forged).not.toContain('<img');
+      expect(html, forged).toContain('<circle />');
+    }
+    expect(render('🦊', 'av')).toContain('🦊');
   });
 
   it('does not report a saved profile as failed when identity restamping rejects', async () => {
@@ -488,7 +503,7 @@ describe('complete hub module boot', () => {
     (dom.window as unknown as { sdk: unknown }).sdk = { createClient: () => backend };
     const executable = source
       .replace(/import \{ gameIcon, gameName, GAME_ORDER \} from '[^']+';/, `const gameIcon = () => ""; const gameName = (slug) => slug; const GAME_ORDER = ${JSON.stringify(GAME_ORDER)};`)
-      .replace(/await import\('https:\/\/esm.sh\/[^']+'\)/, 'await Promise.resolve(globalThis.sdk)');
+      .replace(/await import\('\/assets\/vendor\/supabase.js'\)/, 'await Promise.resolve(globalThis.sdk)');
     try {
       await dom.window.eval(`(async () => { ${executable} })()`);
       locked = true;

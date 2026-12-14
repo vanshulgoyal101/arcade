@@ -11,12 +11,15 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "node scripts/browser-test.mjs",
-    "build:games": "for g in 2048 chromatic digit-span echo flash flashmath hue-hunt interval sprint where word wordle; do (cd $g && npm run build) || exit 1; done && node scripts/clean-urls.mjs",
+    "build:games": "for g in 2048 chromatic digit-span echo flash flashmath hue-hunt interval sprint where word wordle; do (cd $g && npm run build) || exit 1; done && node scripts/clean-urls.mjs && node scripts/csp.mjs",
     "clean:urls": "node scripts/clean-urls.mjs",
-    "generate:og": "node scripts/generate-og.mjs"
+    "generate:og": "node scripts/generate-og.mjs",
+    "csp": "node scripts/csp.mjs",
+    "vendor:supabase": "node scripts/vendor-supabase.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
+    "@supabase/supabase-js": "2.45.4",
     "jsdom": "^25.0.1",
     "playwright": "^1.63.0",
     "sharp": "^0.35.4",

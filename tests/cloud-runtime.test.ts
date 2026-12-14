@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sdk = vi.hoisted(() => ({ createClient: vi.fn() }));
-vi.mock('https://esm.sh/@supabase/supabase-js@2.45.4?bundle', () => sdk);
+vi.mock('/assets/vendor/supabase.js', () => sdk);
 
 beforeEach(() => {
   vi.resetModules();
@@ -27,6 +27,35 @@ function client() {
 }
 
 describe('cloud runtime failures', () => {
+  it('keeps clean guest game loads off the auth SDK', async () => {
+    const cloud = await import('../shared/cloud');
+    expect(await cloud.restoreGame('wordle')).toBe(false);
+    expect(sdk.createClient).not.toHaveBeenCalled();
+  });
+
+  it('loads a guest leaderboard through the lightweight REST endpoint', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      wordle: {
+        top: [{ display_name: 'Ada', avatar_url: null, best: 8, rank: 1 }],
+        my_best: null,
+        my_rank: null,
+      },
+    })));
+    vi.stubGlobal('fetch', fetch);
+    const cloud = await import('../shared/cloud');
+
+    expect(await cloud.getLeaderboard('wordle', 10)).toEqual({
+      top: [{ name: 'Ada', avatar: null, best: 8, rank: 1, you: false }],
+      mine: null,
+      signedIn: false,
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      'https://tmngedsmgcgbkbkmsnsw.supabase.co/rest/v1/rpc/arcade_leaderboard',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(sdk.createClient).not.toHaveBeenCalled();
+  });
+
   it.each(['resolved', 'rejected'])('makes in-game OAuth failures retryable without duplicate requests (%s)', async failure => {
     const backend = client();
     backend.auth.getSession.mockResolvedValue({ data: { session: null } });
@@ -81,7 +110,7 @@ describe('cloud runtime failures', () => {
     backend.rpc.mockRejectedValueOnce(new Error('offline'));
     expect(await cloud.restoreGame('wordle')).toBe(false);
     await vi.waitFor(() => expect(cloud.readPending()).toEqual({}));
-    expect(backend.rpc.mock.calls.map(call => call[0])).toEqual(['restore_my_scores', 'submit_score']);
+    expect(backend.rpc.mock.calls.map(call => call[0])).toEqual(['restore_my_score', 'submit_score']);
   });
 
   it('routes an interrupted account migration to the hub without uploading partial stores', async () => {

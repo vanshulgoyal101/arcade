@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://esm.sh; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://esm.sh; font-src 'self'; base-uri 'self'; object-src 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-PNuIoF7iBBBuqwOZ0I/FX30LRMgrZlJZObELkE6//P8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com https://flagcdn.com; connect-src 'self' https://tmngedsmgcgbkbkmsnsw.supabase.co wss://tmngedsmgcgbkbkmsnsw.supabase.co; font-src 'self'; media-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; form-action 'self'; base-uri 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="color-scheme" content="dark" />
@@ -84,7 +84,7 @@
   </div>
 
   <script type="module">
-    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4?bundle';
+    import { createClient } from '/assets/vendor/supabase.js';
     import { gameIcon, gameName, GAME_ORDER } from '../assets/games.js?v=3';
     const SUPABASE_URL = 'https://tmngedsmgcgbkbkmsnsw.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_qFZySs9l19_7bISrvmLHIw_vwt-DUdx';

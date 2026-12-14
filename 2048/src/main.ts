@@ -9,6 +9,7 @@ import { restoreGame, submitScore, mountRank, queuePending } from '../../shared/
 import { loadStore } from './storage';
 import { fmtScore } from '../../shared/format';
 import { ICON_2048, muteIcon, ICON_TROPHY } from '../../shared/icons';
+import { mountRails } from '../../shared/layout';
 
 const game = new Game();
 sfx.setMuted(game.store.muted);
@@ -341,3 +342,5 @@ void restoreGame('2048').then((updated) => {
     renderHud();
   }
 });
+
+mountRails('2048', [['← ↑ → ↓ / W A S D', 'Slide the tiles'], ['Esc', 'Close the result']], { touchGutters: true });

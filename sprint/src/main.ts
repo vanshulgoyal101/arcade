@@ -7,6 +7,7 @@ import { canvasToBlob } from '../../shared/card';
 import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { ICON_SPRINT, muteIcon, ICON_TROPHY } from '../../shared/icons';
 import { loadStore } from './storage';
+import { mountRails } from '../../shared/layout';
 
 const game = new SprintGame();
 const MUTE_KEY = 'sprint.muted';
@@ -281,3 +282,5 @@ renderBest();
 resetRun();
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('sprint').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderBest(); } });
+
+mountRails('sprint', [['Space', 'Finish a word'], ['Enter', 'Restart after a run'], ['Esc', 'Close the result']]);

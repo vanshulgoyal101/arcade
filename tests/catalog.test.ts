@@ -12,6 +12,7 @@ describe('hub catalog discovery', () => {
   const visible = () => [...document.querySelectorAll('.grid a.card:not([hidden])')].map(card => card.getAttribute('data-game'));
 
   beforeEach(() => {
+    localStorage.clear();
     dom = new JSDOM(html, { url: 'https://games.vanshul.com/' });
     document = dom.window.document;
     navigate = vi.fn();
@@ -27,6 +28,26 @@ describe('hub catalog discovery', () => {
     } finally {
       fallback.window.close();
     }
+  });
+
+  it('prefetches a game once when its card is hovered', () => {
+    const card = document.querySelector('.grid a.card')!;
+    card.dispatchEvent(new dom.window.Event('pointerenter'));
+    card.dispatchEvent(new dom.window.Event('focus'));
+    const links = document.querySelectorAll('link[rel="prefetch"]');
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe(card.getAttribute('href'));
+  });
+
+  it('marks the most recently played game without reordering cards', () => {
+    dom.window.close();
+    localStorage.setItem('arcade.recent-game', '2048');
+    dom = new JSDOM(html, { url: 'https://games.vanshul.com/' });
+    document = dom.window.document;
+    initCatalog(document, navigate);
+    expect(document.querySelector('[data-game="2048"] .card-recent')?.textContent).toBe('Continue');
+    expect(document.querySelectorAll('.card-recent')).toHaveLength(1);
+    expect(visible()[3]).toBe('2048');
   });
 
   it('keeps every card visible and in place on history navigation', () => {

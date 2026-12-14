@@ -17,7 +17,10 @@
 
   addEventListener('load', () => {
     void refresh();
-    setInterval(refresh, 60000);
+    // Checking every minute creates needless work and network traffic while a
+    // player is in a game. Deploys are still picked up on load, reconnect, tab
+    // return, and this low-frequency safety check.
+    setInterval(refresh, 30 * 60 * 1000);
   }, { once: true });
   addEventListener('online', refresh);
   document.addEventListener('visibilitychange', refresh);

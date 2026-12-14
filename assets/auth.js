@@ -59,10 +59,13 @@ function fmtScore(n) {
   if (Math.abs(v) < 1000) return String(v);
   return _compactNum.format(v).replace('K', 'k');
 }
-function isUrl(a) { return typeof a === 'string' && /^https?:/.test(a); }
+// Mirrors public.arcade_safe_avatar(): only Google profile photos may load as
+// remote images, so a forged leaderboard avatar can't track viewers.
+function isUrl(a) { return typeof a === 'string' && a.length <= 512 && /^https:\/\/lh[3-6]\.googleusercontent\.com\/[A-Za-z0-9._~/=+%-]+$/.test(a); }
 function isSvgAv(a) { return typeof a === 'string' && a.slice(0, 2) === 'a:' && Object.prototype.hasOwnProperty.call(AV, a.slice(2)); }
 function avatarHtml(a, cls) {
   a = a || 'a:panda'; // bespoke SVG avatar fallback (no more emoji placeholder)
+  if (typeof a !== 'string' || (!isUrl(a) && !isSvgAv(a) && (a.length > 16 || /^[a-z][a-z0-9+.-]*:/i.test(a)))) a = 'a:panda';
   if (isUrl(a)) return `<img class="${cls}" src="${esc(a)}" alt="" referrerpolicy="no-referrer" />`;
   if (isSvgAv(a)) return `<span class="${cls} av-svg"><svg viewBox="0 0 64 64" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">${AV[a.slice(2)]}</svg></span>`;
   return `<span class="${cls} av-emoji">${esc(a)}</span>`;
@@ -118,7 +121,7 @@ paintCardBests();
 
 let supabase;
 try {
-  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.45.4?bundle');
+  const { createClient } = await import('/assets/vendor/supabase.js');
   supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 } catch {
   // Offline or CDN blocked — hide the auth UI and bail quietly.
@@ -515,7 +518,7 @@ async function signOut() {
 
 // ---- leaderboard ----
 let leaderboardRequest = 0;
-async function loadLeaderboard() {
+async function loadLeaderboard(focus = null) {
   if (!lbBody) return;
   const request = ++leaderboardRequest;
   const version = authVersion;
@@ -573,16 +576,21 @@ async function loadLeaderboard() {
         );
       })
       .join('');
+    const target = focus && [...lbBody.querySelectorAll('.lb-game')].find((d) => d.dataset.game === focus);
+    if (target) {
+      target.open = true;
+      target.scrollIntoView({ block: 'nearest' });
+    }
   } catch {
     if (request !== leaderboardRequest || version !== authVersion) return;
     lbBody.innerHTML = '<p class="lb-loading">Could not load the leaderboard.</p>';
   }
 }
 
-function openLeaderboard() {
+function openLeaderboard(focus = null) {
   if (!lbOverlay) return;
   lbOverlay.classList.add('show');
-  loadLeaderboard();
+  loadLeaderboard(focus);
 }
 function closeLeaderboard() {
   lbOverlay?.classList.remove('show');
@@ -604,7 +612,7 @@ document.getElementById('themeBtn')?.addEventListener('click', () => {
   }, 0);
 });
 
-lbBtn?.addEventListener('click', openLeaderboard);
+lbBtn?.addEventListener('click', () => openLeaderboard());
 lbOverlay?.addEventListener('pointerdown', (e) => { if (e.target === lbOverlay) closeLeaderboard(); });
 document.getElementById('lbClose')?.addEventListener('click', closeLeaderboard);
 pfOverlay?.addEventListener('pointerdown', (e) => { if (e.target === pfOverlay) closeProfile(); });
@@ -612,6 +620,16 @@ document.getElementById('pfClose')?.addEventListener('click', closeProfile);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLeaderboard(); closeProfile(); } });
 
 // ---- boot ----
+// Games link here as /#leaderboard=<slug> to open that game's full board.
+function openFromHash() {
+  const m = /^#leaderboard(?:=([a-z0-9-]{1,24}))?$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  openLeaderboard(m[1] && BOARD_GAMES.some((g) => g.slug === m[1]) ? m[1] : null);
+}
+openFromHash();
+addEventListener('hashchange', openFromHash);
+
 supabase.auth.onAuthStateChange((_event, session) => {
   setTimeout(() => { void onUser(session?.user ?? null); }, 0);
 });

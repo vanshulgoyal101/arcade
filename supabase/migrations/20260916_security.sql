@@ -2,6 +2,22 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 lock table public.arcade_scores, public.arcade_profiles, public.arcade_events in share row exclusive mode;
+CREATE OR REPLACE FUNCTION public.arcade_safe_avatar(p_avatar text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  select case
+    when p_avatar is null or p_avatar = '' then null
+    when p_avatar ~ '^a:[a-z0-9-]{1,24}$' then p_avatar
+    when char_length(p_avatar) <= 512
+      and p_avatar ~ '^https://lh[3-6]\.googleusercontent\.com/[A-Za-z0-9._~/=+%-]+$' then p_avatar
+    when char_length(p_avatar) <= 16 and p_avatar !~ '[ -~[:cntrl:]]' then p_avatar
+    else null
+  end;
+$function$
+;
 CREATE OR REPLACE FUNCTION public.arcade_valid_game(p_game text)
  RETURNS boolean
  LANGUAGE sql
@@ -43,10 +59,33 @@ begin
   -- Bound the free-text identity fields so a direct upsert can't store an
   -- oversized display name (leaderboard layout abuse), avatar or game slug.
   new.display_name := left(new.display_name, 24);
-  new.avatar_url   := left(new.avatar_url, 512);
+  new.avatar_url   := public.arcade_safe_avatar(new.avatar_url);
   new.game         := left(new.game, 32);
   return new;
 end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.arcade_profiles_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+begin
+  new.display_name := left(new.display_name, 24);
+  new.avatar       := public.arcade_safe_avatar(new.avatar);
+  return new;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.restore_my_score(p_game text)
+ RETURNS TABLE(game text, best integer, data jsonb)
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select game, best, data
+  from public.arcade_scores
+  where user_id = auth.uid() and game = p_game and public.arcade_valid_game(p_game);
 $function$
 ;
 CREATE OR REPLACE FUNCTION public.arcade_leaderboard(p_games text[], p_limit integer DEFAULT 5)
@@ -107,12 +146,19 @@ do $$ begin
     raise exception 'unsupported stored score games require manual review';
   end if;
 end $$;
+update public.arcade_profiles set avatar = public.arcade_safe_avatar(avatar)
+  where avatar is distinct from public.arcade_safe_avatar(avatar);
+update public.arcade_scores set avatar_url = public.arcade_safe_avatar(avatar_url)
+  where avatar_url is distinct from public.arcade_safe_avatar(avatar_url);
+drop trigger if exists arcade_profiles_guard on public.arcade_profiles;
+create trigger arcade_profiles_guard before insert or update on public.arcade_profiles for each row execute function public.arcade_profiles_guard();
 drop policy if exists arcade_profiles_read on public.arcade_profiles;
 create policy arcade_profiles_read on public.arcade_profiles for select using (auth.uid() = user_id);
 revoke execute on function public.restore_my_scores() from public, anon;
+revoke execute on function public.restore_my_score(text) from public, anon;
 revoke execute on function public.submit_score(text, integer, jsonb) from public, anon;
 revoke execute on function public.arcade_stats(integer) from public, anon;
-grant execute on function public.restore_my_scores(), public.submit_score(text, integer, jsonb), public.arcade_stats(integer) to authenticated;
+grant execute on function public.restore_my_scores(), public.restore_my_score(text), public.submit_score(text, integer, jsonb), public.arcade_stats(integer) to authenticated;
 alter table public.arcade_events alter column id set generated always;
 drop trigger if exists arcade_events_guard on public.arcade_events;
 create trigger arcade_events_guard before insert on public.arcade_events for each row execute function public.arcade_events_guard();

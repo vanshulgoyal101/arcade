@@ -69,13 +69,18 @@
 
   var g = slug();
   if (!g) return;
-  // One visit per tab session on recognized pages.
-  try {
-    if (!sessionStorage.getItem('arcade.visited')) {
-      sessionStorage.setItem('arcade.visited', '1');
-      log('visit', g);
-    }
-  } catch (e) { log('visit', g); }
-  // A play for each game page load.
-  if (g !== 'hub') log('play', g);
+  function report() {
+    // One visit per tab session on recognized pages.
+    try {
+      if (!sessionStorage.getItem('arcade.visited')) {
+        sessionStorage.setItem('arcade.visited', '1');
+        log('visit', g);
+      }
+    } catch (e) { log('visit', g); }
+    // A play for each game page load.
+    if (g !== 'hub') log('play', g);
+  }
+  // Analytics must not compete with the game bundle, styles, or first input.
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(report, { timeout: 2000 });
+  else report();
 })();

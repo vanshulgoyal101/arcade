@@ -34,6 +34,12 @@ grants in production; the current REST API did not expose a truncate endpoint.
 
 Profiles are private rows, but the display name and avatar copied into a score
 row remain public leaderboard identity. Never put secrets in those fields.
+`public.arcade_safe_avatar()` normalizes every stored avatar: only coded `a:<id>`
+avatars, short non-ASCII (emoji) text, and Google profile photo URLs
+(`https://lh3–6.googleusercontent.com/…`) are kept; anything else is stored as
+null and rendered as the default panda. The hub (`assets/auth.js`) and the in-game rail (`shared/layout.ts`)
+apply the same allowlist before rendering, so a forged row cannot make viewers
+load an arbitrary tracking image.
 New analytics events do not retain caller-provided account IDs. Their visitor
 identifier is pseudonymous, not proof of anonymity. Historical events are not
 rewritten by the hardening migration.
@@ -152,16 +158,21 @@ the transaction may have committed even when its response was lost.
   A recorded play currently means a game page load, not a completed run.
 - Cross-device backups are not a general conflict-free merge. Scalar bests are
   monotonic; maps and streak histories can diverge across simultaneous devices.
-- Runtime CDN availability remains a dependency of optional cloud features. The
-  bundled Supabase version is pinned; offline game play must continue without it.
-- Hub and stats pages have limited meta CSP policies that allow inline scripts.
-  Game pages do not yet have equivalent policies. GitHub Pages does not provide
-  configurable response security headers; meta CSP cannot enforce frame-ancestors.
-  A full header policy needs a compatible hosting layer and integration testing.
+- The Supabase SDK is self-hosted at `assets/vendor/supabase.js`, bundled from the
+  exact-pinned `@supabase/supabase-js` devDependency by `npm run vendor:supabase`.
+  There is no third-party script CDN; offline game play must continue without it.
+- Every page (hub, stats, privacy, 404, each game) carries a meta CSP written by
+  `scripts/csp.mjs` (`npm run csp`; `--check` in tests). Scripts are `'self'` plus
+  SHA-256 hashes of inline scripts, connections are limited to the project's
+  Supabase host, and images to self, data/blob, Google photos and flagcdn. Styles
+  still allow `'unsafe-inline'` for style attributes. Re-run the script after any
+  inline-script change. GitHub Pages does not provide configurable response
+  headers, so `frame-ancestors` and other header-only protections remain unset.
 - The privacy page offers local analytics opt-out and the beacon honors browser
   privacy signals. This does not delete past events or recall in-flight requests.
-- External avatar image hosts receive normal image requests. Do not promise
-  anonymity for remote profile images or a persistent visitor identifier.
+- Google profile photo hosts receive normal image requests (sent without a
+  referrer). Do not promise anonymity for remote profile images or a persistent
+  visitor identifier.
 
 ## Reporting
 

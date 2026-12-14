@@ -8,6 +8,7 @@
 
 const SUPABASE_URL = 'https://tmngedsmgcgbkbkmsnsw.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_qFZySs9l19_7bISrvmLHIw_vwt-DUdx';
+const SUPABASE_SDK = '/assets/vendor/supabase.js';
 
 export interface CloudProfile {
   name: string;
@@ -80,6 +81,13 @@ const HEADLINE: Record<string, { best: (s: any) => number; apply?: (s: any, b: n
   wordle: { best: (s) => n(s.maxStreak), apply: (s, b) => { s.maxStreak = Math.max(n(s.maxStreak), b); } },
   2048: { best: (s) => n(s.best), apply: (s, b) => { s.best = Math.max(n(s.best), b); } },
 };
+
+/** The player's on-device headline best for a game (0 when never played). */
+export function localBest(game: string): number {
+  const blob = readBlob(game);
+  const rule = Object.prototype.hasOwnProperty.call(HEADLINE, game) ? HEADLINE[game] : null;
+  return rule && blob && typeof blob === 'object' && !Array.isArray(blob) ? rule.best(blob) : 0;
+}
 
 export interface CloudRow {
   best?: number;
@@ -176,6 +184,14 @@ export function reconcileRestore(slug: string, localRaw: string | null, row: Clo
  */
 export async function restoreGame(slug: string): Promise<boolean> {
   if (!Object.prototype.hasOwnProperty.call(LS_KEYS, slug)) return false;
+  // Most visitors are guests. Avoid downloading and initializing the 27 kB
+  // compressed SDK when there is no persisted account to restore from.
+  let hasOwner = false;
+  try {
+    hasOwner = localStorage.getItem('arcade.sync.owner') !== null ||
+      localStorage.getItem('arcade.sync.migration') !== null;
+  } catch { /* initialization will handle blocked storage */ }
+  if (!hasStoredSession() && !hasOwner) return false;
   const key = LS_KEYS[slug];
   try {
     const localRaw = localStorage.getItem(key);
@@ -183,7 +199,7 @@ export async function restoreGame(slug: string): Promise<boolean> {
     if (!client || !ownsLocalStores()) return false;
     return await withGameLock(slug, async () => {
       if (!ownsLocalStores()) return false;
-      const { data, error } = await client.rpc('restore_my_scores');
+      const { data, error } = await client.rpc('restore_my_score', { p_game: slug });
       if (!ownsLocalStores() || error || localStorage.getItem(key) !== localRaw) return false;
       const row: CloudRow | null = (data || []).find((entry: any) => entry.game === slug) || null;
       const blob = reconcileRestore(slug, localRaw, row);
@@ -230,9 +246,9 @@ async function init(): Promise<void> {
   initPromise = (async () => {
     let subscription: { unsubscribe(): void } | undefined;
     try {
-      // Loaded from the CDN at runtime; kept out of the Vite bundle on purpose.
-      // @ts-ignore - remote ESM module, no local types
-      const mod: any = await import(/* @vite-ignore */ 'https://esm.sh/@supabase/supabase-js@2.45.4?bundle');
+      // Self-hosted SDK shared with the hub (assets/vendor/supabase.js), loaded
+      // at runtime so it's cached once across every game instead of bundled 12×.
+      const mod: any = await import(/* @vite-ignore */ SUPABASE_SDK);
       client = mod.createClient(SUPABASE_URL, SUPABASE_KEY);
       const sessionClient = client;
       let sessionKnown = false;
@@ -356,11 +372,17 @@ async function withGameLock(game: string, operation: () => Promise<boolean>): Pr
   }
 }
 
+/** Fired on `window` after a score reaches the cloud, so boards can refresh. */
+export const SCORE_SAVED_EVENT = 'arcade:score-saved';
+
 async function push(game: string, best: number): Promise<boolean> {
   return withGameLock(game, async () => {
     const data = readBlob(game);
     const saved = await pushNow(game, best, data);
-    if (saved) unqueuePending(game, best, data);
+    if (saved) {
+      unqueuePending(game, best, data);
+      try { dispatchEvent(new CustomEvent(SCORE_SAVED_EVENT, { detail: { game, best } })); } catch { /* ignore */ }
+    }
     return saved;
   });
 }
@@ -474,6 +496,83 @@ export function mountRank(modal: Element, game: string, score: number): void {
       if (!started) button.textContent = 'Sign-in failed. Try again';
     });
   });
+}
+
+export interface BoardRow {
+  name: string;
+  avatar: string | null;
+  best: number;
+  rank: number;
+  you: boolean;
+}
+export interface GameBoard {
+  top: BoardRow[];
+  /** The signed-in player's own standing, or null when unranked / signed out. */
+  mine: BoardRow | null;
+  signedIn: boolean;
+}
+
+/**
+ * `game`'s top `limit` players plus the signed-in player's own row, via the
+ * same single-round-trip RPC the hub uses. Null when the backend is unreachable.
+ * Every field is user-controlled server data, so it's type-checked here and
+ * must still be escaped by the renderer.
+ */
+export async function getLeaderboard(game: string, limit = 10): Promise<GameBoard | null> {
+  if (!Object.prototype.hasOwnProperty.call(LS_KEYS, game)) return null;
+  const signedInHere = hasStoredSession();
+  if (signedInHere) {
+    await init();
+    if (!client || sessionChanged) return null;
+  }
+  try {
+    const args = {
+      p_games: [game],
+      p_limit: Math.max(1, Math.min(50, Math.floor(limit) || 10)),
+    };
+    // Leaderboards are public. Guests use the tiny REST call directly instead
+    // of paying the cost of the full auth SDK; signed-in players still use the
+    // client so their own rank and authenticated identity are included.
+    let data: any;
+    let error: any;
+    if (signedInHere) {
+      ({ data, error } = await client.rpc('arcade_leaderboard', args));
+    } else {
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/arcade_leaderboard`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(args),
+      });
+      if (!response.ok) return null;
+      data = await response.json();
+    }
+    if (error || sessionChanged) return null;
+    const info = data && typeof data === 'object' && !Array.isArray(data) &&
+      Object.prototype.hasOwnProperty.call(data, game) ? data[game] : null;
+    const uid = user?.id ?? null;
+    const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
+    const top: BoardRow[] = (Array.isArray(info?.top) ? info.top : [])
+      .filter((r: unknown) => r && typeof r === 'object')
+      .map((r: any, i: number) => ({
+        name: str(r.display_name, 40) || 'Player',
+        avatar: str(r.avatar_url, 512) || null,
+        best: Math.max(0, Math.floor(n(r.best))),
+        rank: Math.max(1, Math.floor(n(r.rank)) || i + 1),
+        you: !!uid && r.user_id === uid,
+      }));
+    const myBest = n(info?.my_best);
+    const myRank = Math.floor(n(info?.my_rank));
+    const mine: BoardRow | null = uid && myBest > 0 && myRank > 0
+      ? { name: profile?.name || googleName(user), avatar: profile?.avatar ?? null, best: Math.floor(myBest), rank: myRank, you: true }
+      : null;
+    return { top, mine, signedIn: !!uid };
+  } catch {
+    return null;
+  }
 }
 
 /** Where `score` would place on `game`'s all-time board, plus the field size. */

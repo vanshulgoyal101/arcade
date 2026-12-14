@@ -34,12 +34,19 @@ hub, its ItemList, and its public leaderboard contain ten games.
   clipboard fallbacks. Result snapshots survive a replay during image encoding.
 - Restart, result dismissal/replay controls, answer feedback, and personal bests.
 - Fixed catalog order and Random selection from all ten featured games.
-  Best-score badges refresh on return navigation.
+  Best-score badges refresh on return navigation; the most recently played game
+  gets a non-reordering Continue badge.
 - Optional Google sign-in, editable profile/avatars, cloud backup and restoration.
+- Desktop/tablet side rails on every game: pinned how-to-play, per-game top-ten
+  leaderboard with the player's own rank, keyboard shortcuts, and a "More games"
+  list showing local bests. Intent-based prefetching warms hovered, focused, or
+  touched destinations without spending data on every game. The hub grid widens
+  to four or five columns.
 - Persistent retry queue, monotonic headline scores, competition-style tied ranks,
   bounded public leaderboard queries, and private saved-data/profile reads.
-- Installable hub manifest and opportunistic offline caching of visited content.
-  This is not a guaranteed first-visit offline download of all games.
+- Installable hub manifest with game shortcuts, unrestricted orientation, and
+  opportunistic offline caching of visited content. This is not a guaranteed
+  first-visit offline download of all games.
 - Owner-only analytics dashboard with time-range filters, game counts, hourly
   activity, and a thirty-day trend. Counts represent page loads, not completed runs.
 - Privacy page with persistent analytics opt-out; Do Not Track and Global Privacy
@@ -184,13 +191,18 @@ and return-to-hub navigation. The page remains noindex and makes no analytics ca
 of the twelve game templates. This supersedes older documentation describing
 automatic page reloads on worker installation. Registration uses
 `updateViaCache: 'none'`; checks occur on load, online/visibility events, and a
-60-second interval. Hidden or offline pages skip checks, concurrent requests are
+thirty-minute interval. Hidden or offline pages skip checks, concurrent requests are
 coalesced, and rejected registration/update attempts permit a later retry.
 
 Installation never calls page reload. Open games keep their in-memory state;
 updated application HTML and bundles take effect on normal navigation or reload.
 The worker still activates with `skipWaiting` and claims clients, so changes to
 its request handling must remain compatible with already-open older game code.
+Visited documents return from Cache Storage immediately while a background
+request refreshes them; changing the cache namespace on each deploy prevents
+documents from surviving across worker releases.
+Navigation preload starts first-visit document fetches in parallel with worker
+startup, avoiding a service-worker boot delay when no cached page exists.
 There is no guaranteed offline first visit, complete pre-cache, or immediate UI
 upgrade. Cache eviction and external SDK/image availability remain browser/network
 constraints. Privacy exclusions and cache ownership are described in
@@ -263,7 +275,7 @@ Robots-only changes now trigger verification; sitemap-only bot changes do not.
 | High | Rate-limited analytics ingestion | Trusted gateway, quota policy, abuse tests; client delays alone are insufficient |
 | High | Data retention and self-service deletion | Explicit retention period, scheduled cleanup, authenticated deletion/export workflow, recovery policy |
 | High | Stronger concurrent progress merge | Per-owner/versioned updates and game-specific merge rules; two-device and account-switch tests |
-| Medium | Harden runtime dependency delivery and headers | Review/bundle the CDN SDK; test CSP without breaking auth, audio, flags, cards, or themes |
+| Medium | Response security headers | Needs a hosting layer beyond GitHub Pages for `frame-ancestors`/HSTS; meta CSP and the self-hosted SDK are already in place |
 | Medium | Broader accessibility/browser coverage | Safari/Firefox and assistive-technology tests, modality alternatives, measured contrast and keyboard flows |
 | Medium | Field performance and search monitoring | Search Console access, real-user or lab LCP/INP/CLS baselines, relevant-query tracking |
 | Medium | Protected deployment pipeline | Required checks before publishing, explicit Pages deployment dependency and recovery drill |

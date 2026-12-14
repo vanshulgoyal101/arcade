@@ -8,6 +8,7 @@ import { canvasToBlob } from '../../shared/card';
 import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { ICON_HUE_HUNT, muteIcon, ICON_TROPHY } from '../../shared/icons';
 import { fmtScore } from '../../shared/format';
+import { mountRails } from '../../shared/layout';
 
 const game = new HueGame();
 sfx.setMuted(game.store.muted);
@@ -247,3 +248,5 @@ renderMute();
 start();
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('hue-hunt').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderHud(); } });
+
+mountRails('hue-hunt', [['Tab', 'Move between buttons'], ['Enter / Space', 'Press the focused button'], ['Esc', 'Close the result']]);

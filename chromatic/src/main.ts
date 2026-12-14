@@ -9,6 +9,7 @@ import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { ICON_CHROMATIC, muteIcon, livesHtml, ICON_TROPHY } from '../../shared/icons';
 import { loadStore, saveStore } from './storage';
 import * as sfx from './audio';
+import { mountRails } from '../../shared/layout';
 
 const game = new Game();
 sfx.setMuted(game.store.muted);
@@ -295,3 +296,5 @@ renderMute();
 renderAll();
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('chromatic').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderAll(); } });
+
+mountRails('chromatic', [['Tab', 'Move between sliders'], ['← →', 'Adjust a slider'], ['Enter', 'Submit your mix'], ['Esc', 'Close the result']]);

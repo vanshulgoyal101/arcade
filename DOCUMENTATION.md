@@ -95,6 +95,17 @@ Shared TypeScript changes require rebuilding all importing games, normally all
 twelve. Commit source and promoted output together so Pages serves the tested
 implementation. Keep legacy redirects, but do not link or canonicalize to them.
 
+`build:games` finishes with `node scripts/csp.mjs`, which rewrites each page's
+meta Content-Security-Policy (inline scripts are allowed by hash). Run
+`npm run csp` after editing any inline script in a plain page, and
+`npm run vendor:supabase` after bumping the pinned `@supabase/supabase-js`.
+
+Every game's `main.ts` ends with `mountRails(slug, controls)` from
+[shared/layout.ts](shared/layout.ts). On wide screens it pins the About section
+to the left gutter and a rail (top players, keyboard controls, more games) to the
+right; below about 1000px the rail flows under the game. Pass keyboard controls
+as `[keys, action]` pairs with alternatives separated by " / ".
+
 The plain hub assets use explicit query versions. When changing one, update its
 importers and the digest in [tests/asset-version.test.ts](tests/asset-version.test.ts).
 Versioning selects the new asset immediately; the worker also revalidates mutable
@@ -189,6 +200,12 @@ Acknowledgements must not remove a higher queued score or newer equal-score
 progress. Game load and online events retry pending work. Guests do not enqueue
 leaderboard submissions simply by playing.
 
+Clean guest game loads skip Supabase SDK initialization. Their public rail uses
+the leaderboard REST RPC directly after the first frame is idle. Signed-in game
+loads initialize auth immediately, but restore only the current game's blob via
+`restore_my_score`; the hub retains `restore_my_scores` for its intentional
+all-game reconciliation.
+
 The database stores a monotonic `best` and a separately updated object `data`.
 Restore can heal scalar headline fields from `best`; it must not invent an
 unknown configuration record for map-based games. This is not a general merge
@@ -197,8 +214,14 @@ streak/map details even while the public best is preserved.
 
 Profile saves check server errors before committing local identity/UI changes.
 Public score rows contain the chosen display name and avatar, while the profile
-row and full game blob have private read boundaries. Remote avatar hosts can
-receive ordinary image requests; do not treat an arbitrary image URL as private.
+row and full game blob have private read boundaries. Only Google profile photo
+URLs are accepted as remote avatars (see `arcade_safe_avatar` in
+[SECURITY.md](SECURITY.md)); those hosts can still receive ordinary image requests.
+
+Each game page shows that game's top ten (plus the player's own rank) in its side
+rail through the same `arcade_leaderboard` RPC as the hub. `shared/cloud.ts`
+fires `arcade:score-saved` after a successful submit so the board refreshes, and
+the rail's "Full leaderboard" link opens the hub at `/#leaderboard=<slug>`.
 
 ## 6. Database Operations
 
@@ -252,18 +275,22 @@ use Asia/Kolkata; stale account/range responses must not replace current UI.
 
 ## 8. Offline, Audio, Sharing, and Accessibility
 
-The worker handles same-origin GET requests only. Documents use network-first
-with HTTP-cache bypass. Server failures can fall back to a cached good document;
-404s are returned without caching. Cache-storage failures do not discard a
-successful network response. Hashed bundles are cache-first; other assets are
+The worker handles same-origin GET requests only. Successfully visited documents
+are cache-first with background HTTP-cache-bypassing revalidation, making repeat
+game switches immediate. Each deploy changes the worker cache namespace and
+removes the previous Arcade cache, so old deployment HTML is not retained across
+worker versions. First visits use the network; 404s and private/no-store responses
+are not cached. Hashed bundles are cache-first; other assets are
 stale-while-revalidate with an explicit event lifetime. Activation removes only
 obsolete `arcade-` caches, not another application's cache namespace.
 
-The manifest supports an installable hub. Offline availability is opportunistic:
-previously fetched pages/assets can work, but there is no complete pre-cache of
-all games. Optional CDN auth, external flags/avatars, and cloud writes need a
-network. Browser cache eviction can remove offline content. Worker updates can
-reload an existing controlled page; test update behavior when changing it.
+The manifest supports an installable hub in any orientation and exposes shortcuts
+to four featured games. Offline availability is opportunistic: previously fetched
+pages/assets can work, but there is no complete pre-cache of all games. Navigation
+preload overlaps first-visit document fetching with worker startup. Optional auth,
+leaderboards, external flags/avatars, and cloud writes need a network. Browser
+cache eviction can remove offline content. Worker updates never force-reload an
+existing game; test update behavior when changing it.
 
 Web Audio starts after user interaction, with per-game mute controls. Clipboard
 and Web Share permissions differ by browser. Sharing prefers supported native

@@ -1,10 +1,9 @@
 // Tiny service worker for the arcade. GitHub Pages serves HTML with
-// Cache-Control: max-age=600, so a refresh could show a 10-minute-stale page.
-// Strategy: network-first for documents (always fresh when online, bypassing
-// the HTTP cache), cache-first for content-hashed bundles (immutable), and
-// stale-while-revalidate for everything else.
+// Cache-Control: max-age=600. Each deploy changes CACHE and clears old pages,
+// so repeat navigations can safely return cached HTML immediately while a
+// background request refreshes it for the next visit.
 
-const CACHE = 'arcade-v3';
+const CACHE = 'arcade-v5';
 const IMMUTABLE = /-[A-Za-z0-9_-]{8,}\.(?:js|css)$/;
 const AUTH_PARAMS = new Set(['code', 'access_token', 'refresh_token', 'token', 'token_hash', 'id_token', 'error', 'error_description']);
 
@@ -26,6 +25,9 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
+      if (self.registration.navigationPreload) {
+        await self.registration.navigationPreload.enable();
+      }
       const keys = await caches.keys();
       await Promise.all(keys.filter((k) => k.startsWith('arcade-') && k !== CACHE).map((k) => caches.delete(k)));
       await self.clients.claim();
@@ -46,19 +48,19 @@ self.addEventListener('fetch', (event) => {
     req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html');
 
   if (isDocument) {
-    event.respondWith(
-      (async () => {
-        try {
-          // `no-store` skips the browser HTTP cache so we truly hit the network.
-          const fresh = await fetch(req, { cache: 'no-store' });
-          if (fresh.status >= 500) return (await cachedResponse(req)) || fresh;
-          await storeResponse(req, fresh);
-          return fresh;
-        } catch {
-          return (await cachedResponse(req)) || Response.error();
-        }
-      })()
-    );
+    const network = Promise.resolve(event.preloadResponse)
+      .then((preloaded) => preloaded || fetch(req, { cache: 'no-store' }))
+      .then(async (fresh) => {
+        if (fresh.status < 500) await storeResponse(req, fresh);
+        return fresh;
+      })
+      .catch(() => null);
+    event.waitUntil(network.then(() => undefined));
+    event.respondWith((async () => {
+      const cached = await cachedResponse(req);
+      if (cached) return cached;
+      return (await network) || Response.error();
+    })());
     return;
   }
 

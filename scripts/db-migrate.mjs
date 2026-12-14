@@ -8,7 +8,7 @@ import { createTestDatabase } from './db-test.mjs';
 const project = 'tmngedsmgcgbkbkmsnsw';
 const migrationFile = new URL('../supabase/migrations/20260916_security.sql', import.meta.url);
 const privilegeFile = new URL('../supabase/migrations/20260923_privileges.sql', import.meta.url);
-const signatures = ['arcade_valid_game(text)', 'arcade_scores_guard()', 'arcade_leaderboard(text[],integer)', 'arcade_events_guard()'];
+const signatures = ['arcade_safe_avatar(text)', 'arcade_valid_game(text)', 'arcade_scores_guard()', 'arcade_profiles_guard()', 'restore_my_score(text)', 'arcade_leaderboard(text[],integer)', 'arcade_events_guard()'];
 
 export async function tablePermissions(database) {
   return (await database.query(`select role_name, table_name, permission,
@@ -35,12 +35,19 @@ do $$ begin
     raise exception 'unsupported stored score games require manual review';
   end if;
 end $$;
+update public.arcade_profiles set avatar = public.arcade_safe_avatar(avatar)
+  where avatar is distinct from public.arcade_safe_avatar(avatar);
+update public.arcade_scores set avatar_url = public.arcade_safe_avatar(avatar_url)
+  where avatar_url is distinct from public.arcade_safe_avatar(avatar_url);
+drop trigger if exists arcade_profiles_guard on public.arcade_profiles;
+create trigger arcade_profiles_guard before insert or update on public.arcade_profiles for each row execute function public.arcade_profiles_guard();
 drop policy if exists arcade_profiles_read on public.arcade_profiles;
 create policy arcade_profiles_read on public.arcade_profiles for select using (auth.uid() = user_id);
 revoke execute on function public.restore_my_scores() from public, anon;
+revoke execute on function public.restore_my_score(text) from public, anon;
 revoke execute on function public.submit_score(text, integer, jsonb) from public, anon;
 revoke execute on function public.arcade_stats(integer) from public, anon;
-grant execute on function public.restore_my_scores(), public.submit_score(text, integer, jsonb), public.arcade_stats(integer) to authenticated;
+grant execute on function public.restore_my_scores(), public.restore_my_score(text), public.submit_score(text, integer, jsonb), public.arcade_stats(integer) to authenticated;
 alter table public.arcade_events alter column id set generated always;
 drop trigger if exists arcade_events_guard on public.arcade_events;
 create trigger arcade_events_guard before insert on public.arcade_events for each row execute function public.arcade_events_guard();

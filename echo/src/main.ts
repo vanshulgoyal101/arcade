@@ -7,6 +7,7 @@ import { echoShareText, echoShareCard, shareResult, shareToast } from './share';
 import { canvasToBlob } from '../../shared/card';
 import { restoreGame, submitScore, mountRank } from '../../shared/cloud';
 import { ICON_ECHO, muteIcon, livesHtml, ICON_TROPHY } from '../../shared/icons';
+import { mountRails } from '../../shared/layout';
 
 const game = new EchoGame();
 sfx.setMuted(game.store.muted);
@@ -313,3 +314,5 @@ renderHud();
 buildPads();
 // On load, pull this player's saved best down from the cloud (signed-in only).
 void restoreGame('echo').then((updated) => { if (updated) { Object.assign(game.store, loadStore()); renderHud(); } });
+
+mountRails('echo', [['Tab', 'Move between buttons'], ['Enter / Space', 'Press the focused button'], ['Esc', 'Close the result']]);

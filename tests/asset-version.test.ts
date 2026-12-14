@@ -9,11 +9,11 @@ const sha = (name: string) =>
 
 // Query versions select new content immediately instead of waiting for revalidation.
 const VERSIONED = [
-  { file: 'assets/style.css', version: 13, digest: '237efc37a64a7380' },
-  { file: 'assets/catalog.js', version: 2, digest: '9ce194b0fe33aece' },
-  { file: 'assets/register-sw.js', version: 1, digest: '4b3388c2fa5f59a3' },
-  { file: 'assets/auth.js', version: 29, digest: '0d33496b3521c025' },
-  { file: 'assets/analytics.js', version: 3, digest: 'f62fba657cd5bead' },
+  { file: 'assets/style.css', version: 15, digest: 'e626e56c85a4d3a6' },
+  { file: 'assets/catalog.js', version: 4, digest: '8044b68fff7e0203' },
+  { file: 'assets/register-sw.js', version: 2, digest: 'b4bad402ce152fea' },
+  { file: 'assets/auth.js', version: 31, digest: 'd87465549a62a3a9' },
+  { file: 'assets/analytics.js', version: 4, digest: 'c2aba89b64a57c82' },
 ] as const;
 
 // assets/games.js is imported by module specifier rather than from index.html,
@@ -32,14 +32,14 @@ describe('versioned hub assets', () => {
     const games = readdirSync('.').filter(name => existsSync(`${name}/template.html`));
     for (const file of ['index.html', ...games.map(game => `${game}/template.html`)]) {
       const document = new DOMParser().parseFromString(read(file), 'text/html');
-      expect(document.querySelectorAll('script[src="/assets/register-sw.js?v=1"]'), file).toHaveLength(1);
+      expect(document.querySelectorAll('script[src="/assets/register-sw.js?v=2"]'), file).toHaveLength(1);
       expect(read(file), file).not.toContain('navigator.serviceWorker.register(');
     }
   });
   it('uses the same analytics version on every game and privacy page', () => {
     const games = readdirSync('.').filter(name => existsSync(`${name}/template.html`));
     for (const file of ['privacy/index.html', ...games.map(game => `${game}/template.html`)]) {
-      expect(read(file)).toContain('/assets/analytics.js?v=3');
+      expect(read(file)).toContain('/assets/analytics.js?v=4');
     }
   });
   for (const { file, version, digest } of VERSIONED) {
@@ -101,6 +101,19 @@ describe('service worker caching', () => {
     expect(immutable.test('/assets/style.css')).toBe(false);
     expect(immutable.test('/assets/auth.js')).toBe(false);
     expect(immutable.test('/assets/analytics.js')).toBe(false);
+  });
+
+  describe('installable manifest', () => {
+    const manifest = JSON.parse(read('site.webmanifest'));
+
+    it('supports every device orientation and exposes valid game shortcuts', () => {
+      expect(manifest.orientation).toBe('any');
+      expect(manifest.shortcuts).toHaveLength(4);
+      for (const shortcut of manifest.shortcuts) {
+        expect(shortcut.url).toMatch(/^\/[a-z0-9-]+\/$/);
+        expect(existsSync(shortcut.url.slice(1) + 'template.html')).toBe(true);
+      }
+    });
   });
 
   it('revalidates non-immutable assets in the background', () => {

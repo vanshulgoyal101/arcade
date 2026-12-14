@@ -8,27 +8,29 @@ function worker() {
   const put = vi.fn().mockResolvedValue(undefined);
   const cached = new Response('cached page');
   const caches = {
-    keys: vi.fn().mockResolvedValue(['arcade-v1', 'arcade-v2', 'arcade-v3', 'another-app']),
+    keys: vi.fn().mockResolvedValue(['arcade-v1', 'arcade-v2', 'arcade-v3', 'arcade-v4', 'arcade-v5', 'another-app']),
     delete: vi.fn().mockResolvedValue(true),
     open: vi.fn().mockResolvedValue({ put }),
     match: vi.fn().mockResolvedValue(cached),
   };
   const fetch = vi.fn().mockResolvedValue(new Response('fresh page'));
+  const navigationPreload = { enable: vi.fn().mockResolvedValue(undefined) };
   runInNewContext(readFileSync('sw.js', 'utf8'), {
-    self: { location: { origin: 'https://games.vanshul.com' }, addEventListener: (type: string, handler: (event: any) => void) => { handlers[type] = handler; }, skipWaiting: vi.fn(), clients: { claim: vi.fn() } },
+    self: { location: { origin: 'https://games.vanshul.com' }, registration: { navigationPreload }, addEventListener: (type: string, handler: (event: any) => void) => { handlers[type] = handler; }, skipWaiting: vi.fn(), clients: { claim: vi.fn() } },
     caches, fetch, URL, Response,
   });
-  async function request(path = '/wordle/', options: { cache?: string; headers?: Headers } = {}) {
+  async function request(path = '/wordle/', options: { cache?: string; headers?: Headers; preloadResponse?: Promise<Response | undefined> } = {}) {
     let response!: Promise<Response>;
     const lifetime: Promise<unknown>[] = [];
     handlers.fetch({
-      request: { method: 'GET', url: `https://games.vanshul.com${path}`, mode: path.endsWith('/') ? 'navigate' : 'cors', headers: new Headers(), ...options },
+      request: { method: 'GET', url: `https://games.vanshul.com${path}`, mode: path.endsWith('/') ? 'navigate' : 'cors', headers: options.headers ?? new Headers(), cache: options.cache },
       respondWith: (value: Promise<Response>) => { response = value; },
       waitUntil: (value: Promise<unknown>) => lifetime.push(value),
+      preloadResponse: options.preloadResponse ?? Promise.resolve(undefined),
     });
     return { response: await response, lifetime };
   }
-  return { handlers, caches, fetch, put, request };
+  return { handlers, caches, fetch, put, request, navigationPreload };
 }
 
 describe('service worker resilience', () => {
@@ -53,6 +55,7 @@ describe('service worker resilience', () => {
 
   it.each(['no-store', 'private, max-age=600', 'max-age=0, no-store', 'private="cookie"'])('does not persist responses marked %s', async control => {
     const environment = worker();
+    environment.caches.match.mockResolvedValueOnce(null);
     environment.fetch.mockResolvedValue(new Response('private page', { headers: { 'Cache-Control': control } }));
     expect(await (await environment.request()).response.text()).toBe('private page');
     expect(environment.put).not.toHaveBeenCalled();
@@ -66,12 +69,14 @@ describe('service worker resilience', () => {
 
   it('returns a successful network document even when caching is unavailable', async () => {
     const environment = worker();
+    environment.caches.match.mockResolvedValueOnce(null);
     environment.caches.open.mockRejectedValue(new Error('quota exceeded'));
     expect(await (await environment.request()).response.text()).toBe('fresh page');
   });
 
   it('does not cache a not-found document', async () => {
     const environment = worker();
+    environment.caches.match.mockResolvedValueOnce(null);
     environment.fetch.mockResolvedValue(new Response('not found', { status: 404 }));
     expect((await environment.request()).response.status).toBe(404);
     expect(environment.put).not.toHaveBeenCalled();
@@ -82,7 +87,29 @@ describe('service worker resilience', () => {
     let complete!: Promise<unknown>;
     environment.handlers.activate({ waitUntil: (value: Promise<unknown>) => { complete = value; } });
     await complete;
-    expect(environment.caches.delete.mock.calls).toEqual([['arcade-v1'], ['arcade-v2']]);
+    expect(environment.navigationPreload.enable).toHaveBeenCalledOnce();
+    expect(environment.caches.delete.mock.calls).toEqual([['arcade-v1'], ['arcade-v2'], ['arcade-v3'], ['arcade-v4']]);
+  });
+
+  it('returns cached documents immediately and revalidates them in the background', async () => {
+    const environment = worker();
+    const result = await environment.request('/wordle/');
+    expect(await result.response.text()).toBe('cached page');
+    expect(result.lifetime).toHaveLength(1);
+    await Promise.all(result.lifetime);
+    expect(environment.fetch).toHaveBeenCalledWith(expect.anything(), { cache: 'no-store' });
+    expect(environment.put).toHaveBeenCalled();
+  });
+
+  it('uses a browser-preloaded navigation response instead of starting another fetch', async () => {
+    const environment = worker();
+    environment.caches.match.mockResolvedValueOnce(null);
+    const result = await environment.request('/wordle/', {
+      preloadResponse: Promise.resolve(new Response('preloaded page')),
+    });
+    expect(await result.response.text()).toBe('preloaded page');
+    await Promise.all(result.lifetime);
+    expect(environment.fetch).not.toHaveBeenCalled();
   });
 
   it('keeps the background revalidation alive after returning a cached asset', async () => {
@@ -115,7 +142,7 @@ describe('service worker registration lifecycle', () => {
     environment.events.load();
     await environment.register.mock.results[0].value;
     expect(environment.register).toHaveBeenCalledExactlyOnceWith('/sw.js', { updateViaCache: 'none' });
-    expect(environment.setInterval).toHaveBeenCalledWith(expect.any(Function), 60000);
+    expect(environment.setInterval).toHaveBeenCalledWith(expect.any(Function), 30 * 60 * 1000);
     expect(environment.reload).not.toHaveBeenCalled();
   });
 
