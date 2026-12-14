@@ -218,6 +218,10 @@ button { font-family: inherit; }
   .question .qtext { height: 4.2em; }
   .question .option { min-height: 64px; }
 }
+@media (max-width: 350px) {
+  .question .qtext { height: 5.6em; }
+  .question .option { height: 88px; }
+}
 .option:active { transform: scale(.98); }
 .option.selected { border-color: var(--accent); background: #2a2740; }
 @media (hover: hover) {
