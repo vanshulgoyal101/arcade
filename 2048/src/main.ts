@@ -125,6 +125,7 @@ function renderTiles(merged: number[] = [], spawned = -1): void {
     const el = document.createElement('div');
     el.className = 'tile';
     el.dataset.v = String(Math.min(2048, v));
+    el.dataset.digits = String(String(v).length);
     el.textContent = String(v);
     setPos(el, i);
     if (merged.includes(i)) el.classList.add('merged');

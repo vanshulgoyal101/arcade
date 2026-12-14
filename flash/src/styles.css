@@ -200,9 +200,10 @@ button { font-family: inherit; }
 
 /* Quiz */
 .question { margin-bottom: 20px; }
-.question .qtext { font-weight: 800; font-size: 1.1rem; margin-bottom: 12px; }
+.question .qtext { min-height: 2.8em; display: grid; align-items: start; font-weight: 800; font-size: 1.1rem; line-height: 1.4; margin-bottom: 12px; }
 .options { display: grid; gap: 10px; }
 .option {
+  min-height: 46px;
   text-align: left;
   background: var(--bg-soft);
   border: 1px solid var(--line);
@@ -212,6 +213,10 @@ button { font-family: inherit; }
   cursor: pointer;
   font-size: 1rem;
   transition: border-color .12s, background .12s, transform .08s;
+}
+@media (max-width: 350px) {
+  .question .qtext { height: 4.2em; }
+  .question .option { min-height: 64px; }
 }
 .option:active { transform: scale(.98); }
 .option.selected { border-color: var(--accent); background: #2a2740; }

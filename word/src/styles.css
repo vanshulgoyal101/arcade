@@ -150,12 +150,12 @@ button { font-family: inherit; }
   margin-bottom: 16px;
 }
 .word {
-  font-size: clamp(2rem, 8vw, 2.8rem);
+  font-size: clamp(1.45rem, 8vw, 2.8rem);
   font-weight: 900;
-  letter-spacing: .5px;
+  letter-spacing: 0;
   margin: 0;
   line-height: 1.1;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .word-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 2px; color: var(--muted); }
 .say { font-style: italic; }
@@ -195,8 +195,9 @@ button { font-family: inherit; }
 
 /* ---- Quiz ---- */
 .prompt { font-weight: 800; font-size: 1.05rem; margin: 4px 0 12px; }
-.options { display: grid; gap: 10px; }
+.options { display: grid; grid-auto-rows: 1fr; gap: 10px; }
 .option {
+  min-height: 98px;
   text-align: left;
   background: var(--bg-soft);
   border: 1px solid var(--line);
@@ -207,6 +208,9 @@ button { font-family: inherit; }
   font-size: 1rem;
   line-height: 1.4;
   transition: border-color .12s, background .12s, transform .08s;
+}
+@media (max-width: 350px) {
+  .option { min-height: 120px; }
 }
 .option:active { transform: scale(.97); }
 @media (hover: hover) { .option:hover { border-color: var(--accent); } }

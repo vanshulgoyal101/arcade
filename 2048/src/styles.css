@@ -108,6 +108,16 @@ html, body {
 .tile[data-v="512"]  { background: #edc850; color: #fff; font-size: clamp(.95rem, 6vw, 1.7rem); }
 .tile[data-v="1024"] { background: #edc53f; color: #fff; font-size: clamp(.8rem, 5vw, 1.4rem); }
 .tile[data-v="2048"] { background: #edc22e; color: #fff; font-size: clamp(.8rem, 5vw, 1.4rem); box-shadow: 0 0 24px rgba(237, 194, 46, .55); }
+.tile[data-digits="5"] { font-size: clamp(.7rem, 4vw, 1.15rem); }
+.tile[data-digits="6"] { font-size: clamp(.6rem, 3.4vw, .95rem); }
+.tile:is([data-digits="7"], [data-digits="8"]) {
+  font-size: clamp(.5rem, 2.8vw, .78rem);
+  letter-spacing: -.03em;
+}
+.tile:is([data-digits="9"], [data-digits="10"]) {
+  font-size: clamp(.4rem, 2.2vw, .68rem);
+  letter-spacing: -.04em;
+}
 
 /* `scale` is its own property, so these never clobber the translate above. */
 .tile.fresh { animation: appear .16s ease; }

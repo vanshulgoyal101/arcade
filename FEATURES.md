@@ -49,7 +49,10 @@ hub, its ItemList, and its public leaderboard contain ten games.
 - Stable round layouts: Where contains every flag aspect ratio in the same frame
   and reserves answer-label space; Digit Span keeps its keypad stationary while
   long entries scroll inside the stage; Flash keeps the reading pivot centred
-  and fits long words without changing the reader's height.
+  and fits long words without changing the reader's height. Echo's 4/6-pad modes
+  share one fixed play area, while Flash quizzes and Word practice reserve
+  consistent question and answer targets across their full content banks.
+  Late-game 2048 values scale by digit count so they remain inside their tiles.
 - Persistent retry queue, monotonic headline scores, competition-style tied ranks,
   bounded public leaderboard queries, and private saved-data/profile reads.
 - Installable hub manifest with game shortcuts, unrestricted orientation, and

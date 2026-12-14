@@ -75,6 +75,7 @@ describe('2048/dom', () => {
     const tile = app.querySelector<HTMLElement>('.tile');
     expect(tile).not.toBeNull();
     expect(tile!.dataset.v).toBe(tile!.textContent);
+    expect(tile!.dataset.digits).toBe(String(tile!.textContent!.length));
     // Position drives the transform, so a move can transition rather than snap.
     expect(tile!.style.getPropertyValue('--col')).not.toBe('');
     expect(tile!.style.getPropertyValue('--row')).not.toBe('');

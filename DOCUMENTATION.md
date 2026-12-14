@@ -117,8 +117,9 @@ dimensions must match the SVG viewBox so delayed loads do not move the cards.
 The browser suite runs [layout stability checks](scripts/layout-stability.mjs)
 at 320, 390, 768, 1024, 1280, and 1440px in both themes. These exercise delayed,
 failed, square, and tall flags, every country/capital label, twenty Digit Span
-rounds, every Flash passage, and delayed hub artwork. Intentional transitions
-between game modes or result screens are not treated as layout defects.
+rounds, Echo modes/status messages, every Flash passage and Word entry, and
+large 2048 values, plus delayed hub artwork. Intentional transitions between
+game modes or result screens are not treated as layout defects.
 Pass keyboard controls as `[keys, action]` pairs with alternatives separated by " / ".
 
 The plain hub assets use explicit query versions. When changing one, update its

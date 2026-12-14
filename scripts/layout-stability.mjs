@@ -10,6 +10,7 @@ async function dataModule(file) {
 }
 const { COUNTRIES } = await dataModule('../where/src/content.ts');
 const { PASSAGES } = await dataModule('../flash/src/content.ts');
+const { WORDS } = await dataModule('../word/src/content.ts');
 
 async function boxes(page, selectors) {
   return page.evaluate(selectors => selectors.map(selector => {
@@ -138,6 +139,7 @@ async function verifyReader(context, base) {
             (lastHeight && Math.abs(lastHeight - frame.height) > 1)) {
           checks.failures.push(reader.textContent.trim());
         }
+
         lastHeight = frame.height;
       }).observe(reader, { subtree: true, childList: true });
     });
@@ -147,6 +149,96 @@ async function verifyReader(context, base) {
     assert(checks.words > 50, 'must check a real passage, not just the initial reader');
     assert.deepEqual(checks.failures, [], 'reading pivot, frame, and full words must stay in place');
   }
+  await page.close();
+}
+
+async function verifyEcho(context, base) {
+  const page = await context.newPage();
+  await page.goto(`${base}/echo/`);
+  const selectors = ['#pads', '#status', '#startBtn', '.about'];
+  const four = await boxes(page, selectors);
+  await page.locator('[data-pads="6"]').click();
+  sameBoxes(four, await boxes(page, selectors), 'Echo 4/6 pad mode');
+  for (const message of [
+    'Press Start and watch the pattern.',
+    'Watch…',
+    'Your turn — repeat it!',
+    'Nice! 🎉',
+    'Oops! 3 lives left — watch again.',
+    'That was the one you needed.',
+  ]) {
+    await page.locator('#status').evaluate((element, text) => { element.textContent = text; }, message);
+    sameBoxes(four.slice(1), await boxes(page, selectors.slice(1)), `Echo status: ${message}`);
+  }
+  await page.close();
+}
+
+async function verifyQuestionCorpora(context, base) {
+  const page = await context.newPage();
+  await page.goto(`${base}/flash/`);
+  const flash = await page.evaluate(passages => {
+    const panel = document.querySelector('#panel-quiz');
+    const questions = document.querySelector('#questions');
+    panel.classList.remove('hidden');
+    return passages.map(passage => {
+      questions.innerHTML = passage.questions.map((question, index) =>
+        `<div class="question"><div class="qtext">${index + 1}. ${question.q}</div><div class="options">` +
+        question.options.map(option => `<button class="option">${option}</button>`).join('') +
+        `</div></div>`
+      ).join('');
+      const options = [...questions.querySelectorAll('.option')];
+      return {
+        height: questions.getBoundingClientRect().height,
+        overflow: options.some(option => option.scrollWidth > option.clientWidth || option.scrollHeight > option.clientHeight),
+        uneven: passage.questions.some((_, index) => {
+          const heights = [...questions.querySelectorAll('.question')][index].querySelectorAll('.option');
+          return new Set([...heights].map(option => option.getBoundingClientRect().height)).size > 1;
+        }),
+      };
+    });
+  }, PASSAGES);
+  assert.equal(new Set(flash.map(result => Math.round(result.height))).size, 1, 'every Flash passage must reserve the same quiz height');
+  assert(!flash.some(result => result.overflow || result.uneven), 'Flash quiz copy must fit equal answer targets');
+
+  await page.goto(`${base}/word/`);
+  const word = await page.evaluate(words => {
+    const view = document.querySelector('#view');
+    return words.map((entry, index) => {
+      const options = Array.from({ length: 4 }, (_, offset) => words[(index + offset) % words.length].definition);
+      view.innerHTML = `<div class="card"><h2 class="word">${entry.word}</h2><p class="prompt">Choose the correct meaning</p>` +
+        `<div class="options">${options.map(option => `<button class="option">${option}</button>`).join('')}</div></div>`;
+      const buttons = [...view.querySelectorAll('.option')];
+      return {
+        heading: view.querySelector('.word').getBoundingClientRect().height,
+        headingOverflow: view.querySelector('.word').scrollWidth > view.querySelector('.word').clientWidth,
+        options: buttons.map(button => button.getBoundingClientRect().height),
+        overflow: buttons.some(button => button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight),
+      };
+    });
+  }, WORDS);
+  assert.equal(new Set(word.map(result => Math.round(result.heading))).size, 1, 'every word must reserve the same heading height');
+  assert(!word.some(result => result.headingOverflow || result.overflow || new Set(result.options.map(Math.round)).size > 1), 'Word headings and definitions must fit equal targets');
+  await page.close();
+}
+
+async function verifyLargeTiles(context, base) {
+  const page = await context.newPage();
+  await page.goto(`${base}/2048/`);
+  const board = await boxes(page, ['#board']);
+  const failures = await page.evaluate(values => {
+    const tiles = document.querySelector('.tiles');
+    return values.filter(value => {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.dataset.v = String(Math.min(2048, value));
+      tile.dataset.digits = String(String(value).length);
+      tile.textContent = String(value);
+      tiles.replaceChildren(tile);
+      return tile.scrollWidth > tile.clientWidth || tile.scrollHeight > tile.clientHeight;
+    });
+  }, Array.from({ length: 30 }, (_, exponent) => 2 ** (exponent + 1)));
+  assert.deepEqual(failures, [], 'large 2048 tiles must fit their cells');
+  sameBoxes(board, await boxes(page, ['#board']), 'large 2048 values');
   await page.close();
 }
 
@@ -189,8 +281,11 @@ export async function verifyLayoutStability(browser, base) {
         await verifyFlags(context, base);
         await verifyDigits(context, base);
         await verifyReader(context, base);
+        await verifyEcho(context, base);
+        await verifyQuestionCorpora(context, base);
+        await verifyLargeTiles(context, base);
         await verifyHub(context, base, width);
-        console.log(`PASS layout stability ${width}px ${theme}: delayed/mixed/failed flags, ${COUNTRIES.length} countries/capitals, 20 digit rounds, ${PASSAGES.length} reading passages, delayed hub art`);
+        console.log(`PASS layout stability ${width}px ${theme}: flags, ${COUNTRIES.length} places, 20 digit rounds, Echo modes/status, ${PASSAGES.length} Flash passages, ${WORDS.length} words, large 2048 tiles, delayed hub art`);
       } finally {
         await context.close();
       }
