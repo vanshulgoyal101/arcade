@@ -275,11 +275,11 @@ use Asia/Kolkata; stale account/range responses must not replace current UI.
 
 ## 8. Offline, Audio, Sharing, and Accessibility
 
-The worker handles same-origin GET requests only. Successfully visited documents
-are cache-first with background HTTP-cache-bypassing revalidation, making repeat
-game switches immediate. Each deploy changes the worker cache namespace and
-removes the previous Arcade cache, so old deployment HTML is not retained across
-worker versions. First visits use the network; 404s and private/no-store responses
+The worker handles same-origin GET requests only. Documents are network-first
+(using navigation preload and bypassing the HTTP cache) so a new deploy is
+visible on the next load; the cached copy is served only when offline, on a
+5xx, or when the network takes longer than 2.5 s. Changing the worker cache
+namespace removes the previous Arcade cache. 404s and private/no-store responses
 are not cached. Hashed bundles are cache-first; other assets are
 stale-while-revalidate with an explicit event lifetime. Activation removes only
 obsolete `arcade-` caches, not another application's cache namespace.

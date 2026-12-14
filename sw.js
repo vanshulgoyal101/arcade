@@ -1,9 +1,9 @@
-// Tiny service worker for the arcade. GitHub Pages serves HTML with
-// Cache-Control: max-age=600. Each deploy changes CACHE and clears old pages,
-// so repeat navigations can safely return cached HTML immediately while a
-// background request refreshes it for the next visit.
+// Tiny service worker for the arcade. Documents are network-first (with
+// navigation preload) so new deploys show up immediately; the cache is an
+// offline/slow-network fallback. Content-hashed bundles are cache-first.
 
-const CACHE = 'arcade-v5';
+const CACHE = 'arcade-v6';
+const DOCUMENT_TIMEOUT_MS = 2500;
 const IMMUTABLE = /-[A-Za-z0-9_-]{8,}\.(?:js|css)$/;
 const AUTH_PARAMS = new Set(['code', 'access_token', 'refresh_token', 'token', 'token_hash', 'id_token', 'error', 'error_description']);
 
@@ -56,10 +56,17 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(() => null);
     event.waitUntil(network.then(() => undefined));
+    // Network-first so a deploy is visible on the very next load; the cached
+    // copy only covers offline visits, server errors and very slow networks.
     event.respondWith((async () => {
+      let timer;
+      const slow = new Promise((resolve) => { timer = setTimeout(resolve, DOCUMENT_TIMEOUT_MS, 'slow'); });
+      const first = await Promise.race([network, slow]);
+      clearTimeout(timer);
+      if (first && first !== 'slow' && first.status < 500) return first;
       const cached = await cachedResponse(req);
       if (cached) return cached;
-      return (await network) || Response.error();
+      return (first !== 'slow' ? first : await network) || Response.error();
     })());
     return;
   }

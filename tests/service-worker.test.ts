@@ -8,7 +8,7 @@ function worker() {
   const put = vi.fn().mockResolvedValue(undefined);
   const cached = new Response('cached page');
   const caches = {
-    keys: vi.fn().mockResolvedValue(['arcade-v1', 'arcade-v2', 'arcade-v3', 'arcade-v4', 'arcade-v5', 'another-app']),
+    keys: vi.fn().mockResolvedValue(['arcade-v1', 'arcade-v2', 'arcade-v3', 'arcade-v4', 'arcade-v5', 'arcade-v6', 'another-app']),
     delete: vi.fn().mockResolvedValue(true),
     open: vi.fn().mockResolvedValue({ put }),
     match: vi.fn().mockResolvedValue(cached),
@@ -17,7 +17,7 @@ function worker() {
   const navigationPreload = { enable: vi.fn().mockResolvedValue(undefined) };
   runInNewContext(readFileSync('sw.js', 'utf8'), {
     self: { location: { origin: 'https://games.vanshul.com' }, registration: { navigationPreload }, addEventListener: (type: string, handler: (event: any) => void) => { handlers[type] = handler; }, skipWaiting: vi.fn(), clients: { claim: vi.fn() } },
-    caches, fetch, URL, Response,
+    caches, fetch, URL, Response, setTimeout, clearTimeout,
   });
   async function request(path = '/wordle/', options: { cache?: string; headers?: Headers; preloadResponse?: Promise<Response | undefined> } = {}) {
     let response!: Promise<Response>;
@@ -88,17 +88,40 @@ describe('service worker resilience', () => {
     environment.handlers.activate({ waitUntil: (value: Promise<unknown>) => { complete = value; } });
     await complete;
     expect(environment.navigationPreload.enable).toHaveBeenCalledOnce();
-    expect(environment.caches.delete.mock.calls).toEqual([['arcade-v1'], ['arcade-v2'], ['arcade-v3'], ['arcade-v4']]);
+    expect(environment.caches.delete.mock.calls).toEqual([['arcade-v1'], ['arcade-v2'], ['arcade-v3'], ['arcade-v4'], ['arcade-v5']]);
   });
 
-  it('returns cached documents immediately and revalidates them in the background', async () => {
+  it('serves fresh documents first so new deploys are visible immediately', async () => {
     const environment = worker();
     const result = await environment.request('/wordle/');
-    expect(await result.response.text()).toBe('cached page');
-    expect(result.lifetime).toHaveLength(1);
+    expect(await result.response.text()).toBe('fresh page');
     await Promise.all(result.lifetime);
     expect(environment.fetch).toHaveBeenCalledWith(expect.anything(), { cache: 'no-store' });
     expect(environment.put).toHaveBeenCalled();
+  });
+
+  it('falls back to the cached document when offline', async () => {
+    const environment = worker();
+    environment.fetch.mockRejectedValue(new TypeError('offline'));
+    expect(await (await environment.request('/wordle/')).response.text()).toBe('cached page');
+  });
+
+  it('serves the cached document when the network is very slow and still refreshes it', async () => {
+    vi.useFakeTimers();
+    try {
+      const environment = worker();
+      let resolveFetch!: (response: Response) => void;
+      environment.fetch.mockReturnValue(new Promise<Response>(resolve => { resolveFetch = resolve; }));
+      const pending = environment.request('/wordle/');
+      await vi.advanceTimersByTimeAsync(2500);
+      const result = await pending;
+      expect(await result.response.text()).toBe('cached page');
+      resolveFetch(new Response('late page'));
+      await Promise.all(result.lifetime);
+      expect(environment.put).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('uses a browser-preloaded navigation response instead of starting another fetch', async () => {
