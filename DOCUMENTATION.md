@@ -222,6 +222,13 @@ The browser suite runs [scripts/mafia-navigation.mjs](scripts/mafia-navigation.m
 against fixture RPCs at 320/390/768/1280px, covering every phase as host and guest
 without writing production data.
 
+The status card shows two or three "do this now" signs (`cues()` in
+[mafia/src/main.ts](mafia/src/main.ts)): an icon plus a few words such as "Eyes
+closed · Stay silent" at night, "Discuss · Find the Mafia" by day, "Vote now · Tie
+= no one out", "You’re out · Stay silent · Just watch" once eliminated, and "Read
+aloud" for the moderator. Player cues are role-neutral, so a glance at someone's
+screen reveals nothing; the browser suite checks they stay on one line each.
+
 `mafia_view` builds each player's view server-side, so a player only ever
 receives their own role, their Mafia partners, their own night action (or the
 team's kill picks), detective results after dawn, and roles revealed by the

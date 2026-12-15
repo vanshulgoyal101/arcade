@@ -76,6 +76,13 @@ export async function verifyMafiaNavigation(browser, base, artifacts) {
           }
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false,
             `${phase} ${width}px: no horizontal overflow`);
+          if (['night', 'day', 'vote'].includes(phase)) {
+            const cues = await page.locator('.cues .cue').evaluateAll((els) => els.map((el) => {
+              const r = el.getBoundingClientRect();
+              return { text: el.textContent.trim(), fits: r.left >= 0 && r.right <= innerWidth && r.height <= 44 };
+            }));
+            assert(cues.length >= 2 && cues.every((c) => c.text && c.fits), `${phase} ${width}px: action cues must show on one line each`);
+          }
           await page.locator('[data-action="copy-code"]').click();
           await page.waitForFunction(() => document.querySelector('#toast')?.textContent === 'Room code copied');
           assert.equal(await page.evaluate(() => window.__copied.at(-1)), 'ABCDE');

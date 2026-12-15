@@ -276,6 +276,55 @@ describe('mafia/dom', () => {
     expect(api.state.mock.calls.length).toBeGreaterThan(calls);
   });
 
+  it('signs what to do now in a few role-neutral words', async () => {
+    const cueText = (app: HTMLElement) => [...app.querySelectorAll('.cues .cue')].map((c) => c.textContent!.trim());
+    const villager = await rejoin(night('villager'));
+    await flush();
+    expect(cueText(villager)).toEqual(['Eyes closed', 'Stay silent']);
+
+    const roleCues: string[][] = [];
+    for (const role of ['mafia', 'doctor', 'detective'] as const) {
+      const app = await rejoin(night(role));
+      await flush();
+      roleCues.push(cueText(app));
+    }
+    expect(roleCues).toEqual(Array(3).fill(['Pick secretly', 'Stay silent']));
+
+    const picked = night('doctor');
+    picked.actions = [{ actor: 2, kind: 'save', target: 3 }];
+    const pickedApp = await rejoin(picked);
+    await flush();
+    expect(cueText(pickedApp)[0]).toBe('Wait for dawn');
+
+    const me = { seat: 2, name: 'Bilal', host: false, role: 'villager' as Role, alive: true };
+    const day = await rejoin(makeView({ phase: 'day', round: 1, deadline: Date.now() + 60000, me }));
+    await flush();
+    expect(cueText(day)).toEqual(['Discuss', 'Find the Mafia']);
+
+    const vote = makeView({ phase: 'vote', round: 1, deadline: Date.now() + 60000, me });
+    const voteApp = await rejoin(vote);
+    await flush();
+    expect(cueText(voteApp)).toEqual(['Vote now', 'Tie = no one out']);
+    const votedApp = await rejoin({ ...vote, votes: [{ actor: 2, target: 3 }] });
+    await flush();
+    expect(cueText(votedApp)[0]).toBe('Voted · wait');
+
+    const players = NAMES.map((_, i) => player(i + 1, i === 1 ? { alive: false } : {}));
+    const out = await rejoin(makeView({ phase: 'day', round: 1, deadline: Date.now() + 60000, me: { ...me, alive: false }, players }));
+    await flush();
+    expect(cueText(out)).toEqual(['You’re out', 'Stay silent', 'Just watch']);
+    expect(out.querySelector('.cue.out')).not.toBeNull();
+    expect(out.querySelector('.panel')?.textContent).toMatch(/Listen only/);
+
+    const mod = await rejoin(makeView({ phase: 'night', round: 1, moderated: true, deadline: Date.now() + 45000, me: { seat: 1, name: 'Asha', host: true, role: 'moderator', alive: true } }));
+    await flush();
+    expect(cueText(mod)).toEqual(['Read aloud', 'Wait for picks']);
+
+    const over = await rejoin(makeView({ phase: 'over', round: 2, winner: 'town', me }));
+    await flush();
+    expect(over.querySelector('.cues')).toBeNull();
+  });
+
   it('lets the Doctor protect anyone including themselves', async () => {
     const app = await rejoin(night('doctor'));
     await flush();

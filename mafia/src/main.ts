@@ -707,7 +707,7 @@ function nightPanel(v: View): string {
     return `<div class="panel sleep">
       <div class="sleep-icon">${ICON.moon(48)}</div>
       <h3>${me.alive ? 'Close your eyes' : 'You are out'}</h3>
-      <p class="muted">${me.alive ? 'Stay quiet until morning.' : 'No hints on the call.'}</p>
+      <p class="muted">${me.alive ? 'Stay quiet until morning.' : 'No hints. Not even faces.'}</p>
     </div>`;
   }
   if (me.role === 'mafia') {
@@ -754,7 +754,7 @@ function dayPanel(v: View): string {
     ${nightResult(v)}
     ${checkResult(v)}
     <h3>Discuss</h3>
-    <p class="muted">Who is lying? Voting opens when time is up.</p>
+    <p class="muted">${v.me.alive || v.me.role === 'moderator' ? 'Who is lying? Voting opens when time is up.' : 'Listen only. The living decide.'}</p>
     ${canSkip ? '<button type="button" class="btn primary" data-action="advance">Vote now</button>' : ''}
   </div>`;
 }
@@ -856,6 +856,38 @@ function playerScript(v: View): string {
   return `${verdict ? `${eventLine(verdict, v.players)} ` : ''}Night falls.`;
 }
 
+type Cue = { icon: string; text: string; tone?: 'out' | 'hush' };
+
+// The few words each player needs right now, as signs. Role-neutral, so a glance at someone's screen leaks nothing.
+function cues(v: View): Cue[] {
+  const me = v.me;
+  if (v.phase === 'over') return [];
+  if (me.role === 'moderator') {
+    const step = v.phase === 'night' ? { icon: ICON.hourglass(16), text: 'Wait for picks' }
+      : v.phase === 'day' ? { icon: ICON.chat(16), text: 'Run the talk' }
+      : { icon: ICON.ballot(16), text: 'Close the vote' };
+    return [{ icon: ICON.speaker(16), text: 'Read aloud' }, step];
+  }
+  if (!me.alive) return [{ icon: ICON.skull(16), text: 'You’re out', tone: 'out' }, { icon: ICON.muted(16), text: 'Stay silent', tone: 'hush' }, { icon: ICON.eye(16), text: 'Just watch' }];
+  if (v.phase === 'night') {
+    const acts = me.role === 'mafia' || me.role === 'doctor' || me.role === 'detective';
+    const picked = v.actions.some((a) => a.actor === me.seat);
+    return [
+      acts ? (picked ? { icon: ICON.hourglass(16), text: 'Wait for dawn' } : { icon: ICON.eye(16), text: 'Pick secretly' }) : { icon: ICON.moon(16), text: 'Eyes closed' },
+      { icon: ICON.muted(16), text: 'Stay silent', tone: 'hush' },
+    ];
+  }
+  if (v.phase === 'day') return [{ icon: ICON.chat(16), text: 'Discuss' }, { icon: ICON.search(16), text: 'Find the Mafia' }];
+  const voted = v.votes.some((x) => x.actor === me.seat);
+  return [voted ? { icon: ICON.hourglass(16), text: 'Voted · wait' } : { icon: ICON.ballot(16), text: 'Vote now' }, { icon: ICON.skip(16), text: 'Tie = no one out' }];
+}
+
+function cuesHtml(v: View): string {
+  const list = cues(v);
+  if (!list.length) return '';
+  return `<ul class="cues" aria-label="What to do now">${list.map((c) => `<li class="cue${c.tone ? ` ${c.tone}` : ''}">${c.icon}<span>${c.text}</span></li>`).join('')}</ul>`;
+}
+
 function gameHtml(v: View): string {
   const meta = phaseMeta(v);
   const timed = v.phase !== 'over' && v.deadline;
@@ -877,9 +909,9 @@ function gameHtml(v: View): string {
             ${timed ? `<span class="clock${isUrgent(left) ? ' urgent' : ''}"><span id="timer">${fmtTime(left)}</span></span>` : ''}
           </div>
           ${timed ? `<div class="timer-track" aria-hidden="true"><span id="timer-bar" style="transform:scaleX(${timeFraction(v, left)})"></span></div>` : ''}
+          ${cuesHtml(v)}
           ${script ? `<p class="script${v.me.role === 'moderator' ? ' read' : ''}">${v.me.role === 'moderator' ? '<span class="eyebrow">Read aloud</span>' : ''}${esc(script)}</p>` : ''}
         </div>
-        ${!v.me.alive && v.phase !== 'over' && v.me.role !== 'moderator' ? '<div class="notice">You’re out. No hints on the call.</div>' : ''}
         ${panel}
       </div>
       <aside class="side-col">
