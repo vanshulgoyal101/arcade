@@ -469,7 +469,8 @@ describe('mafia/dom', () => {
     await flush();
     expect(api.avatar).toHaveBeenCalledWith(TOK, 1);
     expect(app.querySelector('.av-menu')).toBeNull();
-    expect(app.querySelectorAll('.person')[0].querySelector('.av.emoji')?.textContent).toBe('🦊');
+    expect(app.querySelectorAll('.person')[0].querySelector('.av.custom .avatar-art')).not.toBeNull();
+    expect(app.querySelectorAll('.person')[0].querySelector('.av.custom')?.textContent).not.toContain('🦊');
     expect(JSON.parse(localStorage.getItem('mafia.v1')!).avatar).toBe(1);
     play.mockRestore();
     pause.mockRestore();

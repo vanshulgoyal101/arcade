@@ -1,5 +1,6 @@
 import './styles.css';
 import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
+import { AVATAR_COUNT, avatarArt, avatarName } from './avatars';
 import { ICON, ROLE_ICON } from './icons';
 import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnabled, setVoiceEnabled, canSpeak, unlockVoice, preloadVoice, stopVoice } from './narrator';
 
@@ -9,10 +10,8 @@ const MAX_PLAYERS = 12;
 
 interface Store { name: string; rooms: Record<string, string>; avatar?: number | null }
 
-// Hidden extra: tap your own initial in the lobby to swap it for one of these.
-const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦉', '🐙', '🦄', '🐵', '🐨', '🐧', '🦁', '🐺', '🕵️', '🎩', '👻'] as const;
 const validAvatar = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= AVATARS.length ? value : null;
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= AVATAR_COUNT ? value : null;
 
 function loadStore(): Store {
   try {
@@ -124,18 +123,18 @@ const initial = (name: string) => esc([...name][0]?.toUpperCase() ?? '?');
 const avatar = (p: Pick<Player, 'seat' | 'name' | 'avatar'>, size = '') => {
   const pick = validAvatar(p.avatar);
   return pick
-    ? `<span class="av emoji${size}" style="--h:${hue(p.seat)}" aria-hidden="true">${AVATARS[pick - 1]}</span>`
+    ? `<span class="av custom${size}" aria-hidden="true">${avatarArt(pick)}</span>`
     : `<span class="av${size}" style="--h:${hue(p.seat)}" aria-hidden="true">${initial(p.name)}</span>`;
 };
 /** Your own lobby avatar doubles as an unlabelled button that opens the avatar picker. */
 function myAvatar(v: View, p: Player): string {
   if (!('avatar' in v.me)) return avatar(p);
   const current = validAvatar(p.avatar) ?? 0;
-  const options = [0, ...AVATARS.map((_, i) => i + 1)];
+  const options = Array.from({ length: AVATAR_COUNT + 1 }, (_, i) => i);
   return `<span class="av-wrap">
     <button type="button" class="av-btn" data-action="avatar-menu" aria-haspopup="true" aria-expanded="${avatarMenu}" aria-label="Change avatar" title="Change avatar">${avatar(p)}</button>
     ${avatarMenu ? `<span class="av-menu${avatarMenuFresh ? ' fresh' : ''}" role="group" aria-label="Choose an avatar">
-      ${options.map((n) => `<button type="button" class="av-opt" data-action="avatar" data-value="${n}" aria-pressed="${current === n}" aria-label="${n ? `Avatar ${AVATARS[n - 1]}` : 'Your initial'}">${n ? AVATARS[n - 1] : `<span class="av-letter" style="--h:${hue(p.seat)}">${initial(p.name)}</span>`}</button>`).join('')}
+      ${options.map((n) => `<button type="button" class="av-opt" data-action="avatar" data-value="${n}" aria-pressed="${current === n}" aria-label="${n ? avatarName(n) : 'Your initial'}" title="${n ? avatarName(n) : 'Your initial'}">${n ? avatarArt(n) : `<span class="av-letter" style="--h:${hue(p.seat)}">${initial(p.name)}</span>`}</button>`).join('')}
     </span>` : ''}
   </span>`;
 }

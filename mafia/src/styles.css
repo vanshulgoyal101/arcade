@@ -400,8 +400,8 @@ body[data-phase="day"] .timer-track span { color: var(--town); }
 .mafia-hint { margin: 0; font-size: .82rem; color: var(--muted); min-height: 1.3em; }
 
 /* Hidden avatar picker: your own lobby initial is quietly clickable. */
-.av.emoji { background: hsl(var(--h) 30% 22%); font-size: 1.15rem; line-height: 1; }
-.av.emoji.lg { font-size: 1.5rem; }
+.av.custom { overflow: hidden; background: transparent; }
+.avatar-art { display: block; width: 100%; height: 100%; }
 .av-wrap { position: relative; flex: none; display: inline-flex; }
 .av-btn { display: inline-flex; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: transform .15s; }
 .av-btn:focus-visible { outline: 2px solid var(--town); outline-offset: 2px; }
@@ -414,9 +414,13 @@ body[data-phase="day"] .timer-track span { color: var(--town); }
   box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
 }
 .av-menu.fresh { animation: rise .15s ease-out; }
-.av-opt { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; font-size: 1.4rem; line-height: 1; cursor: pointer; }
+.av-opt { display: grid; place-items: center; width: 44px; height: 44px; padding: 4px; border: 0; border-radius: 10px; background: transparent; line-height: 1; cursor: pointer; }
+.av-opt .avatar-art { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .28)); transition: transform .15s, filter .15s; }
 .av-opt[aria-pressed="true"] { background: var(--bg-soft); box-shadow: inset 0 0 0 2px var(--town); }
-@media (hover: hover) { .av-opt:hover { background: var(--bg-soft); } }
+@media (hover: hover) {
+  .av-opt:hover { background: var(--bg-soft); }
+  .av-opt:hover .avatar-art { transform: scale(1.08); filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .4)); }
+}
 .av-opt:focus-visible { outline: 2px solid var(--town); outline-offset: -2px; }
 .av-letter { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: hsl(var(--h) 55% 32%); color: hsl(var(--h) 90% 88%); font-size: .9rem; font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { .av-btn, .av-menu { transition: none; animation: none; } }
