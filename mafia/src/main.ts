@@ -7,7 +7,12 @@ const STORE_KEY = 'mafia.v1';
 const MIN_PLAYERS = 4;
 const MAX_PLAYERS = 12;
 
-interface Store { name: string; rooms: Record<string, string> }
+interface Store { name: string; rooms: Record<string, string>; avatar?: number | null }
+
+// Hidden extra: tap your own initial in the lobby to swap it for one of these.
+const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🦉', '🐙', '🦄', '🐵', '🐨', '🐧', '🦁', '🐺', '🕵️', '🎩', '👻'] as const;
+const validAvatar = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= AVATARS.length ? value : null;
 
 function loadStore(): Store {
   try {
@@ -16,9 +21,9 @@ function loadStore(): Store {
     for (const [code, token] of Object.entries(raw.rooms ?? {})) {
       if (/^[A-Z]{5}$/.test(code) && typeof token === 'string' && /^[0-9a-f-]{36}$/i.test(token)) rooms[code] = token;
     }
-    return { name: typeof raw.name === 'string' ? raw.name.slice(0, 16) : '', rooms };
+    return { name: typeof raw.name === 'string' ? raw.name.slice(0, 16) : '', rooms, avatar: validAvatar(raw.avatar) };
   } catch {
-    return { name: '', rooms: {} };
+    return { name: '', rooms: {}, avatar: null };
   }
 }
 
@@ -71,6 +76,8 @@ let shownRole = false;
 let pollTimer = 0;
 let expiredFor: number | null = null;
 let pendingHost: number | null = null;
+let avatarMenu = false;
+let avatarSyncedFor = '';
 let homeTab: 'host' | 'join' = codeFromUrl() ? 'join' : 'host';
 let connectionLost = !navigator.onLine;
 
@@ -112,8 +119,25 @@ voiceBtn.addEventListener('click', () => {
 
 // ---------- helpers ----------
 const hue = (seat: number) => (seat * 67 + 12) % 360;
-const avatar = (p: Pick<Player, 'seat' | 'name'>, size = '') =>
-  `<span class="av${size}" style="--h:${hue(p.seat)}" aria-hidden="true">${esc([...p.name][0]?.toUpperCase() ?? '?')}</span>`;
+const initial = (name: string) => esc([...name][0]?.toUpperCase() ?? '?');
+const avatar = (p: Pick<Player, 'seat' | 'name' | 'avatar'>, size = '') => {
+  const pick = validAvatar(p.avatar);
+  return pick
+    ? `<span class="av emoji${size}" style="--h:${hue(p.seat)}" aria-hidden="true">${AVATARS[pick - 1]}</span>`
+    : `<span class="av${size}" style="--h:${hue(p.seat)}" aria-hidden="true">${initial(p.name)}</span>`;
+};
+/** Your own lobby avatar doubles as an unlabelled button that opens the avatar picker. */
+function myAvatar(v: View, p: Player): string {
+  if (!('avatar' in v.me)) return avatar(p);
+  const current = validAvatar(p.avatar) ?? 0;
+  const options = [0, ...AVATARS.map((_, i) => i + 1)];
+  return `<span class="av-wrap">
+    <button type="button" class="av-btn" data-action="avatar-menu" aria-haspopup="true" aria-expanded="${avatarMenu}" aria-label="Change avatar" title="Change avatar">${avatar(p)}</button>
+    ${avatarMenu ? `<span class="av-menu" role="group" aria-label="Choose an avatar">
+      ${options.map((n) => `<button type="button" class="av-opt" data-action="avatar" data-value="${n}" aria-pressed="${current === n}" aria-label="${n ? `Avatar ${AVATARS[n - 1]}` : 'Your initial'}">${n ? AVATARS[n - 1] : `<span class="av-letter" style="--h:${hue(p.seat)}">${initial(p.name)}</span>`}</button>`).join('')}
+    </span>` : ''}
+  </span>`;
+}
 const canTransfer = (v: View) => v.me.host && (!v.moderated || v.phase === 'lobby' || v.phase === 'over');
 /** Host-only row controls: hand over the room (with an inline confirm) and, in the lobby, remove a player. */
 function hostControls(v: View, p: Player): string {
@@ -269,6 +293,8 @@ function apply(next: View, broadcast = false): void {
   if (previous && previous.code === next.code && !previous.me.host && next.me.host) {
     toast(next.moderated ? 'You are now the moderator.' : 'You are now the host.');
   }
+  if (avatarMenu && (next.phase !== 'lobby' || previous?.code !== next.code)) avatarMenu = false;
+  syncAvatar(next);
   if (pendingHost !== null && (previous?.code !== next.code || !canTransfer(next) || !next.players.some((p) => p.seat === pendingHost))) pendingHost = null;
   const changedPhase = previous && (previous.phase !== next.phase || previous.round !== next.round);
   if (changedPhase) {
@@ -282,6 +308,35 @@ function apply(next: View, broadcast = false): void {
   if (!voiceLoaded && voiceEnabled(next.moderated)) { voiceLoaded = true; preloadVoice(); }
   renderVoice();
   render();
+}
+
+/** Carry a previously picked avatar into each room you join (once per room visit). */
+function syncAvatar(v: View): void {
+  if (!token || !('avatar' in v.me) || avatarSyncedFor === v.code) return;
+  avatarSyncedFor = v.code;
+  const wanted = validAvatar(store.avatar);
+  if (!wanted || validAvatar(v.me.avatar) === wanted) return;
+  const t = token;
+  void api.avatar(t, wanted).then((next) => { if (token === t) apply(next, true); }).catch(() => undefined);
+}
+
+function pickAvatar(value: number | null): void {
+  if (!view || !token) return;
+  store.avatar = value;
+  saveStore();
+  avatarMenu = false;
+  render();
+  screen.querySelector<HTMLElement>('[data-action="avatar-menu"]')?.focus({ preventScroll: true });
+  if (validAvatar(view.me.avatar) === value) return;
+  const t = token;
+  void run(async () => apply(await api.avatar(t, value), true));
+}
+
+function closeAvatarMenu(refocus: boolean): void {
+  if (!avatarMenu) return;
+  avatarMenu = false;
+  render();
+  if (refocus) screen.querySelector<HTMLElement>('[data-action="avatar-menu"]')?.focus({ preventScroll: true });
 }
 
 function enter(code: string, newToken: string): void {
@@ -305,6 +360,8 @@ function leaveLocal(message?: string): void {
   setConnectionLost(false);
   lastKey = '';
   pendingHost = null;
+  avatarMenu = false;
+  avatarSyncedFor = '';
   stopVoice();
   setUrl(null);
   render();
@@ -442,7 +499,7 @@ function lobbyHtml(v: View): string {
           <ul class="people">
             ${v.players.map((p) => `
               <li class="person${p.seat === v.me.seat ? ' me' : ''}">
-                ${avatar(p)}
+                ${p.seat === v.me.seat ? myAvatar(v, p) : avatar(p)}
                 <span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
                 ${p.host ? `<span class="badge host">${ICON.crown()} ${v.moderated ? 'Moderator' : 'Host'}</span>` : ''}
                 <span class="dot${p.online ? ' on' : ''}" role="img" aria-label="${p.online ? 'Online' : 'Away'}" title="${p.online ? 'Online' : 'Away'}"></span>
@@ -706,7 +763,7 @@ function renderKey(v: View | null): string {
   if (!v) return `home:${homeTab}`;
   const { now: _now, ...rest } = v;
   void _now;
-  return JSON.stringify([rest, shownRole, pendingHost]);
+  return JSON.stringify([rest, shownRole, pendingHost, avatarMenu]);
 }
 
 function render(): void {
@@ -810,6 +867,14 @@ screen.addEventListener('click', (event) => {
     case 'mafia':
       void run(async () => apply(await api.host(t, 'settings', { mafia: Number(button.dataset.value) }), true), button);
       break;
+    case 'avatar-menu':
+      avatarMenu = !avatarMenu;
+      render();
+      if (avatarMenu) screen.querySelector<HTMLElement>('.av-opt[aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
+    case 'avatar':
+      pickAvatar(validAvatar(Number(button.dataset.value)));
+      break;
     case 'toggle-role':
       shownRole = !shownRole;
       render();
@@ -826,7 +891,12 @@ screen.addEventListener('click', (event) => {
   }
 });
 
+document.addEventListener('click', (event) => {
+  if (avatarMenu && !(event.target as HTMLElement).closest?.('.av-wrap')) closeAvatarMenu(false);
+});
+
 screen.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && avatarMenu) { closeAvatarMenu(true); return; }
   if (event.key !== 'Escape' || pendingHost === null) return;
   const seat = pendingHost;
   pendingHost = null;

@@ -66,6 +66,8 @@ create table if not exists public.mafia_throttle (
 create index if not exists mafia_throttle_lookup on public.mafia_throttle (caller, kind, at);
 alter table public.mafia_players add column if not exists caller text;
 alter table public.mafia_rooms add column if not exists banned text[] not null default '{}';
+-- Optional picked avatar (1-15); null shows the name's first letter.
+alter table public.mafia_players add column if not exists avatar smallint check (avatar between 1 and 15);
 
 alter table public.mafia_rooms alter column settings set default '{"day": 180, "night": 45, "vote": 60, "reveal": true, "mafia": 0}';
 
@@ -223,11 +225,12 @@ begin
     'winner', r.winner,
     'now', floor(extract(epoch from clock_timestamp()) * 1000),
     'deadline', case when r.deadline is null then null else floor(extract(epoch from r.deadline) * 1000) end,
-    'me', jsonb_build_object('seat', me.seat, 'name', me.name, 'host', me.is_host, 'role', me.role, 'alive', me.alive),
+    'me', jsonb_build_object('seat', me.seat, 'name', me.name, 'avatar', me.avatar, 'host', me.is_host, 'role', me.role, 'alive', me.alive),
     'players', (
       select coalesce(jsonb_agg(jsonb_build_object(
         'seat', p.seat,
         'name', p.name,
+        'avatar', p.avatar,
         'host', p.is_host,
         'alive', p.alive,
         'online', p.seen_at > now() - interval '25 seconds',
@@ -656,14 +659,41 @@ begin
 end;
 $$;
 
+-- Any player may pick their own avatar (or null for their initial) at any time.
+create or replace function public.mafia_avatar(p_token uuid, p_avatar integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me public.mafia_players%rowtype;
+begin
+  select * into me from public.mafia_players where token = p_token;
+  if not found then
+    raise exception 'not_in_room' using errcode = '28000';
+  end if;
+  if p_avatar is not null and (p_avatar < 1 or p_avatar > 15) then
+    raise exception 'bad_avatar' using errcode = '22023';
+  end if;
+  if me.avatar is distinct from p_avatar then
+    -- Room first, then player: the same lock order as mafia_step.
+    perform 1 from public.mafia_rooms where id = me.room for update;
+    update public.mafia_players set avatar = p_avatar, seen_at = now() where token = p_token;
+    update public.mafia_rooms set version = version + 1, updated_at = now() where id = me.room;
+  end if;
+  return public.mafia_view(p_token);
+end;
+$$;
+
 revoke execute on function public.mafia_clean_name(text), public.mafia_caller(), public.mafia_step(uuid), public.mafia_view(uuid)
   from public, anon, authenticated;
 revoke execute on function public.mafia_create(text, boolean), public.mafia_join(text, text),
   public.mafia_state(uuid), public.mafia_host(uuid, text, jsonb), public.mafia_act(uuid, integer, text, integer),
-  public.mafia_leave(uuid)
+  public.mafia_leave(uuid), public.mafia_avatar(uuid, integer)
   from public;
 grant execute on function public.mafia_create(text, boolean), public.mafia_join(text, text),
   public.mafia_state(uuid), public.mafia_host(uuid, text, jsonb), public.mafia_act(uuid, integer, text, integer),
-  public.mafia_leave(uuid)
+  public.mafia_leave(uuid), public.mafia_avatar(uuid, integer)
   to anon, authenticated;
 commit;

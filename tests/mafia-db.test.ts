@@ -7,10 +7,10 @@ import { readFileSync } from 'node:fs';
 import { createTestDatabase } from '../scripts/db-test.mjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-type Player = { seat: number; name: string; host: boolean; alive: boolean; online: boolean; role: string | null };
+type Player = { seat: number; name: string; avatar: number | null; host: boolean; alive: boolean; online: boolean; role: string | null };
 type View = {
   code: string; phase: string; round: number; winner: string | null; moderated: boolean;
-  me: { seat: number; role: string | null; alive: boolean; host: boolean };
+  me: { seat: number; role: string | null; alive: boolean; host: boolean; avatar: number | null };
   players: Player[];
   actions: { actor: number; kind: string; target: number | null }[];
   votes: { actor: number; target: number | null }[];
@@ -413,5 +413,19 @@ describe('mafia database', () => {
     await call('mafia_create($1, false)', ['Next']);
     await fails('mafia_state($1)', [lobby.tokens[1]], 'not_in_room');
     expect((await state(active.tokens[1])).phase).toBe('night');
+  });
+
+  it('lets each player pick their own avatar and shows it to everyone', async () => {
+    const game = await room(['Asha', 'Ben', 'Cy', 'Dev']);
+    expect((await state(game.tokens[1])).me.avatar).toBeNull();
+    const mine = await call<View>('mafia_avatar($1, $2)', [game.tokens[1], 7]);
+    expect(mine.me.avatar).toBe(7);
+    const other = await state(game.tokens[0]);
+    expect(other.players.map((p) => p.avatar)).toEqual([null, 7, null, null]);
+    await fails('mafia_avatar($1, $2)', [game.tokens[1], 0], 'bad_avatar');
+    await fails('mafia_avatar($1, $2)', [game.tokens[1], 16], 'bad_avatar');
+    await fails('mafia_avatar(gen_random_uuid(), 3)', [], 'not_in_room');
+    await host(game.tokens[0], 'start');
+    expect((await call<View>('mafia_avatar($1, null)', [game.tokens[1]])).me.avatar).toBeNull();
   });
 });

@@ -13,6 +13,8 @@ export type Phase = 'lobby' | 'night' | 'day' | 'vote' | 'over';
 export interface Player {
   seat: number;
   name: string;
+  /** Picked avatar (1-15), or null/absent to show the name's initial. */
+  avatar?: number | null;
   host: boolean;
   alive: boolean;
   online: boolean;
@@ -37,7 +39,7 @@ export interface View {
   winner: 'town' | 'mafia' | null;
   now: number;
   deadline: number | null;
-  me: { seat: number; name: string; host: boolean; role: Role | null; alive: boolean };
+  me: { seat: number; name: string; avatar?: number | null; host: boolean; role: Role | null; alive: boolean };
   players: Player[];
   actions: { actor: number; kind: 'kill' | 'save' | 'check'; target: number | null }[];
   votes: { actor: number; target: number | null }[];
@@ -63,6 +65,7 @@ const MESSAGES: Record<string, string> = {
   cannot_act: 'You cannot act right now.',
   cannot_advance: 'This phase cannot be skipped.',
   game_running: 'Wait for the game to finish first.',
+  bad_avatar: 'That avatar is not available.',
 };
 
 export class ApiError extends Error {
@@ -111,6 +114,7 @@ export const api = {
   host: (token: string, command: 'settings' | 'kick' | 'start' | 'rematch' | 'advance' | 'transfer', arg: object = {}) =>
     rpc<View>('mafia_host', { p_token: token, p_command: command, p_arg: arg }),
   leave: (token: string) => rpc<null>('mafia_leave', { p_token: token }),
+  avatar: (token: string, avatar: number | null) => rpc<View>('mafia_avatar', { p_token: token, p_avatar: avatar }),
 };
 
 export interface Live {

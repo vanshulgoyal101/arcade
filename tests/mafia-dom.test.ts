@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   act: vi.fn(),
   host: vi.fn(),
   leave: vi.fn(),
+  avatar: vi.fn(),
 }));
 
 const narrator = vi.hoisted(() => ({ stopVoice: vi.fn() }));
@@ -55,6 +56,8 @@ function makeView(overrides: Partial<View> = {}): View {
     ...overrides,
   };
 }
+
+const screen = (app: HTMLElement) => app.querySelector<HTMLElement>('#screen')!;
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -430,5 +433,54 @@ describe('mafia/dom', () => {
     await flush();
     expect(app.querySelector('#entry')).not.toBeNull();
     expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms).toEqual({});
+  });
+
+  it('hides an avatar picker behind your own lobby initial', async () => {
+    const lobby = makeView({ me: { seat: 1, name: 'Asha', avatar: null, host: true, role: null, alive: true }, players: NAMES.map((_, i) => player(i + 1, { avatar: null })) });
+    const app = await rejoin(lobby);
+    await flush();
+    const mine = app.querySelectorAll('.person')[0];
+    expect(app.querySelectorAll('[data-action="avatar-menu"]').length).toBe(1);
+    expect(mine.querySelector('.av')?.textContent).toBe('A');
+    expect(app.querySelector('.av-menu')).toBeNull();
+
+    click(app.querySelector('[data-action="avatar-menu"]'));
+    expect(app.querySelectorAll('.av-opt').length).toBe(16);
+    expect(app.querySelector('.av-opt[aria-pressed="true"]')?.getAttribute('data-value')).toBe('0');
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    screen(app).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(app.querySelector('.av-menu')).toBeNull();
+
+    click(app.querySelector('[data-action="avatar-menu"]'));
+    document.body.click();
+    expect(app.querySelector('.av-menu')).toBeNull();
+
+    const fox = makeView({ ...lobby, version: 2, me: { ...lobby.me, avatar: 1 }, players: lobby.players.map((p) => (p.seat === 1 ? { ...p, avatar: 1 } : p)) });
+    api.avatar.mockResolvedValue(fox);
+    click(app.querySelector('[data-action="avatar-menu"]'));
+    click(app.querySelector('.av-opt[data-value="1"]'));
+    await flush();
+    expect(api.avatar).toHaveBeenCalledWith(TOK, 1);
+    expect(app.querySelector('.av-menu')).toBeNull();
+    expect(app.querySelectorAll('.person')[0].querySelector('.av.emoji')?.textContent).toBe('🦊');
+    expect(JSON.parse(localStorage.getItem('mafia.v1')!).avatar).toBe(1);
+    play.mockRestore();
+    pause.mockRestore();
+  });
+
+  it('carries a saved avatar into the next room and skips the picker on old servers', async () => {
+    const lobby = makeView({ me: { seat: 1, name: 'Asha', avatar: null, host: true, role: null, alive: true } });
+    api.state.mockResolvedValue(lobby);
+    api.avatar.mockResolvedValue(lobby);
+    await load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: 'Asha', avatar: 5, rooms: { ABCDE: TOK } })));
+    await flush();
+    expect(api.avatar).toHaveBeenCalledWith(TOK, 5);
+
+    api.avatar.mockReset();
+    const app = await rejoin(makeView());
+    await flush();
+    expect(api.avatar).not.toHaveBeenCalled();
+    expect(app.querySelector('[data-action="avatar-menu"]')).toBeNull();
   });
 });

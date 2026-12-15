@@ -398,3 +398,24 @@ body[data-phase="day"] .timer-track span { color: var(--town); }
 .ally-tag svg { flex: none; }
 .role-card .partners em, .reveal-card .partners em { color: var(--muted); font-style: normal; }
 .mafia-hint { margin: 0; font-size: .82rem; color: var(--muted); min-height: 1.3em; }
+
+/* Hidden avatar picker: your own lobby initial is quietly clickable. */
+.av.emoji { background: hsl(var(--h) 30% 22%); font-size: 1.15rem; line-height: 1; }
+.av.emoji.lg { font-size: 1.5rem; }
+.av-wrap { position: relative; flex: none; display: inline-flex; }
+.av-btn { display: inline-flex; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: transform .15s; }
+.av-btn:focus-visible { outline: 2px solid var(--town); outline-offset: 2px; }
+@media (hover: hover) { .av-btn:hover { transform: scale(1.08); } }
+.av-btn:active { transform: scale(.94); }
+.av-menu {
+  position: absolute; z-index: 20; top: calc(100% + 8px); left: -6px;
+  display: grid; grid-template-columns: repeat(4, 44px); gap: 4px; padding: 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--bg-raise);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45); animation: rise .15s ease-out;
+}
+.av-opt { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; font-size: 1.4rem; line-height: 1; cursor: pointer; }
+.av-opt[aria-pressed="true"] { background: var(--bg-soft); box-shadow: inset 0 0 0 2px var(--town); }
+@media (hover: hover) { .av-opt:hover { background: var(--bg-soft); } }
+.av-opt:focus-visible { outline: 2px solid var(--town); outline-offset: -2px; }
+.av-letter { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: hsl(var(--h) 55% 32%); color: hsl(var(--h) 90% 88%); font-size: .9rem; font-weight: 800; }
+@media (prefers-reduced-motion: reduce) { .av-btn, .av-menu { transition: none; animation: none; } }
