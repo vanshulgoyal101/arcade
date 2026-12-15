@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking } from '../../shared/telemetry';
 import './styles.css';
 import { fmtScore } from '../../shared/format';
 import { makeDismissable } from '../../shared/overlay';
@@ -107,8 +108,10 @@ function newRound(autoplay = true): void {
   if (autoplay) autoplayTimer = window.setTimeout(playCurrent, 250);
 }
 
+
 function onAnswer(semis: number, btn: HTMLButtonElement): void {
   if (answered) return;
+  beginRun();
   clearTimeout(autoplayTimer);
   autoplayTimer = 0;
   answered = true;
@@ -133,6 +136,7 @@ function onAnswer(semis: number, btn: HTMLButtonElement): void {
 }
 
 function endGame(newBest: boolean): void {
+  completeRun();
   sfx.gameOver();
   const best = game.store.bestScore;
   void submitScore('interval', best);
@@ -174,6 +178,7 @@ function endGame(newBest: boolean): void {
 }
 
 function startGame(): void {
+  resetRunTracking();
   resultOverlay.reset();
   game.start();
   renderHud();

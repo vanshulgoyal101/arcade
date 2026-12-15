@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking, track } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import * as sfx from '../../shared/sfx';
@@ -167,6 +168,7 @@ diffPicker.querySelectorAll<HTMLButtonElement>('.diff-card').forEach((c) => {
   c.addEventListener('click', () => {
     sfx.click();
     game.setWpm(Number(c.dataset.wpm));
+    track('game_setting', 'speed', Number(c.dataset.wpm));
     renderPicker();
     hudWpm.textContent = String(game.wpm);
   });
@@ -207,7 +209,10 @@ async function countdown(run: number): Promise<boolean> {
   return true;
 }
 
+
 async function startReading(): Promise<void> {
+  resetRunTracking();
+  beginRun();
   resultOverlay.reset();
   const run = ++readingRun;
   player?.stop();
@@ -306,6 +311,7 @@ submitBtn.addEventListener('click', () => {
 
 // ---- Results ----
 function showResult(r: RoundResult): void {
+  completeRun();
   const pct = Math.round(r.comprehension * 100);
   const up = r.newWpm > r.wpm;
   const down = r.newWpm < r.wpm;

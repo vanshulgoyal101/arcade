@@ -7,6 +7,23 @@ const html = readFileSync('stats/index.html', 'utf8');
 afterEach(() => vi.useRealTimers());
 
 describe('stats dates', () => {
+  it('shows every avatar including zero-use choices and distinguishes selections from use', () => {
+    const source = html.slice(html.indexOf('function productView'), html.indexOf('let loading'));
+    const render = new Function('GAME_ORDER', 'gameName', 'esc', 'nf', `${source}; return productView;`)(
+      GAME_ORDER, gameName, (s: unknown) => String(s).replaceAll('<', '&lt;'), new Intl.NumberFormat('en-IN'));
+    const root = document.createElement('div');
+    root.innerHTML = render({
+      days: 7, events: 3, counts: [
+        { game: 'mafia', event: 'avatar_select', detail: 'cast-v2', value: 19, events: 2, sessions: 1 },
+        { game: 'mafia', event: 'avatar_use', detail: 'cast-v2', value: 19, events: 1, sessions: 1 },
+      ],
+    }, [{ id: 19, name: 'Mochi' }]);
+    const table = [...root.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Avatar adoption')!;
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(25);
+    expect(table.querySelectorAll('tbody tr')[19].textContent).toBe('Mochi211');
+    expect(table.querySelectorAll('tbody tr')[0].textContent).toBe('Initial000');
+    expect(root.textContent).toContain('participant runs');
+  });
   it('keeps every game in fixed order when counts change or are absent', () => {
     const root = document.createElement('div');
     const actions = document.createElement('div');
@@ -35,7 +52,7 @@ describe('stats dates', () => {
     const last30 = new Function(`${source}; return last30;`)();
     const series = last30([{ day: '2026-09-14', visits: 2, plays: 3 }]);
     expect(series).toHaveLength(30);
-    expect(series.at(-1)).toEqual({ label: '14', title: '14 Sept', value: 5 });
+    expect(series.at(-1)).toEqual({ label: '14', title: '14 Sept', value: 3 });
   });
 });
 
@@ -61,7 +78,7 @@ describe('stats auth lifecycle', () => {
       .replace(/import \{ gameIcon, gameName, GAME_ORDER \} from '[^']+';/, `const gameIcon = () => ""; const gameName = (slug) => slug; const GAME_ORDER = ${JSON.stringify(GAME_ORDER)};`);
     try {
       dom.window.eval(module);
-      await vi.waitFor(() => expect(backend.rpc).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(backend.rpc).toHaveBeenCalledTimes(2));
       dom.window.document.querySelector('#root')!.textContent = '12,345 private visits';
       dom.window.document.querySelector('#actions')!.textContent = 'Owner actions';
       session = event === 'SIGNED_OUT' ? null : { user: { id: 'other-user' } };

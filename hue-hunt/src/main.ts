@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import { HueGame, ROUND_TIME, hslCss } from './game';
@@ -183,7 +184,9 @@ function loop(ts: number): void {
   rafId = requestAnimationFrame(loop);
 }
 
+
 function endGame(): void {
+  completeRun();
   cancelAnimationFrame(rafId);
   const newBest = game.end();
   void submitScore('hue-hunt', game.store.bestScore);
@@ -226,6 +229,8 @@ function showResults(newBest: boolean): void {
 }
 
 function start(): void {
+  resetRunTracking();
+  beginRun();
   clearTimeout(revealTimer);
   resultOverlay.reset();
   game.start(performance.now());

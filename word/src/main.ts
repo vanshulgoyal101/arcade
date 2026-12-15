@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import { fmtScore } from '../../shared/format';
@@ -116,6 +117,7 @@ tabs.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => {
 
 function switchTab(next: Mode): void {
   if (next === mode) return;
+  resetRunTracking();
   mode = next;
   resultOverlay.reset();
   tabs.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => {
@@ -190,8 +192,11 @@ function renderToday(): void {
   });
 }
 
+
 function answerToday(i: number, opts: Option[], w: Word, optionsEl: HTMLDivElement): void {
   if (store.daily.lastKey === todayKey()) return;
+  beginRun();
+  completeRun();
   const correctIndex = opts.findIndex((o) => o.correct);
   const correct = i === correctIndex;
   sfx.select();
@@ -255,6 +260,7 @@ async function shareDaily(): Promise<void> {
 
 // ---- Practice ----
 function startPractice(): void {
+  resetRunTracking();
   viewId++;
   resultOverlay.reset();
   practiceLock = false;
@@ -289,6 +295,7 @@ function renderPractice(): void {
 
 function answerPractice(i: number, optionsEl: HTMLDivElement): void {
   if (practiceLock) return;
+  beginRun();
   practiceLock = true;
   sfx.select();
   const answered = practice.round.word;
@@ -336,6 +343,7 @@ function answerPractice(i: number, optionsEl: HTMLDivElement): void {
 }
 
 function practiceOver(newBest: boolean): void {
+  completeRun();
   store.practiceBest = practice.best;
   saveStore(store);
   modal.innerHTML = `

@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking } from '../../shared/telemetry';
 import './styles.css';
 import { fmtScore } from '../../shared/format';
 import { makeDismissable } from '../../shared/overlay';
@@ -213,7 +214,9 @@ function loop(ts: number): void {
   rafId = requestAnimationFrame(loop);
 }
 
+
 function endGame(): void {
+  completeRun();
   cancelAnimationFrame(rafId);
   cancelAutoSubmit();
   const newBest = game.end();
@@ -250,6 +253,8 @@ function endGame(): void {
 }
 
 function start(): void {
+  resetRunTracking();
+  beginRun();
   cancelAnimationFrame(rafId);
   cancelAutoSubmit();
   clearTimeout(answerResetTimer);

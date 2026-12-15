@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import * as sfx from '../../shared/sfx';
@@ -178,6 +179,7 @@ function bounceRow(row: number, myRun: number): void {
   }
 }
 
+
 function handleKey(key: string): void {
   if (locked || game.status !== 'playing') return;
   if (overlay.classList.contains('show') || statsOverlay.classList.contains('show')) return;
@@ -186,6 +188,7 @@ function handleKey(key: string): void {
   } else if (key === 'backspace') {
     if (game.removeLetter()) renderCurrentRow();
   } else if (/^[a-z]$/.test(key)) {
+    beginRun();
     const r = game.guesses.length;
     if (game.addLetter(key)) {
       renderCurrentRow();
@@ -230,6 +233,7 @@ function onSubmit(): void {
 
 // ---- overlays ----
 function endGame(won: boolean, newRecord: boolean): void {
+  completeRun();
   const s = game.store;
   const reveal = won
     ? `<p class="sub">Solved in ${game.guesses.length} ${game.guesses.length === 1 ? 'guess' : 'guesses'}</p>`
@@ -304,6 +308,7 @@ function openStats(): void {
 }
 
 function newGame(): void {
+  resetRunTracking();
   resultOverlay.reset();
   statsOverlay.classList.remove('show');
   runId++;

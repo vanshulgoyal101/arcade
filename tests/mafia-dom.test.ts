@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mountGame, click, gameEnv } from './helpers/dom';
 import type { View, Player, Role } from '../mafia/src/api';
 
@@ -74,11 +74,13 @@ describe('mafia/dom', () => {
   gameEnv();
 
   beforeEach(() => {
+    window.arcadeTrack = vi.fn();
     for (const fn of Object.values(api)) fn.mockReset();
     narrator.stopVoice.mockReset();
     globalThis.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia;
     history.replaceState(null, '', '/mafia/');
   });
+  afterEach(() => { delete window.arcadeTrack; });
 
   it('boots on the host form with both narration modes', async () => {
     const app = await load();
@@ -109,6 +111,8 @@ describe('mafia/dom', () => {
     app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await flush();
     expect(api.create).toHaveBeenCalledWith('Asha', true);
+    expect(window.arcadeTrack).toHaveBeenCalledWith('room_create_attempt', 'moderator', 0);
+    expect(window.arcadeTrack).toHaveBeenCalledWith('room_created', 'moderator', 0);
     expect(location.search).toBe('?room=ABCDE');
     expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms.ABCDE).toBe(TOK);
     expect(app.querySelectorAll('.code-tiles span').length).toBe(5);
@@ -472,6 +476,7 @@ describe('mafia/dom', () => {
     click(app.querySelector('.av-opt[data-value="1"]'));
     await flush();
     expect(api.avatar).toHaveBeenCalledWith(TOK, 1);
+    expect(window.arcadeTrack).toHaveBeenCalledWith('avatar_select', 'cast-v2', 1);
     expect(app.querySelector('.av-menu')).toBeNull();
     expect(app.querySelectorAll('.person')[0].querySelector('.av.custom .avatar-art')).not.toBeNull();
     expect(app.querySelectorAll('.person')[0].querySelector('.av.custom')?.textContent).not.toContain('🦊');
@@ -493,5 +498,28 @@ describe('mafia/dom', () => {
     await flush();
     expect(api.avatar).not.toHaveBeenCalled();
     expect(app.querySelector('[data-action="avatar-menu"]')).toBeNull();
+  });
+
+  it('counts avatar use at game start once, not on every state poll', async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const lobby = makeView();
+    const app = await rejoin(lobby);
+    await flush();
+    const night = makeView({
+      version: 2, phase: 'night', round: 1,
+      me: { ...lobby.me, avatar: 19, role: 'villager' },
+    });
+    api.host.mockResolvedValue(night);
+    api.state.mockResolvedValue(night);
+    click(app.querySelector('[data-action="start"]'));
+    await flush();
+    await vi.advanceTimersByTimeAsync(2500);
+    const calls = vi.mocked(window.arcadeTrack!).mock.calls;
+    expect(calls.filter(([e]) => e === 'game_start')).toHaveLength(1);
+    expect(calls.filter(([e]) => e === 'avatar_use')).toEqual([['avatar_use', 'cast-v2', 19]]);
+    expect(JSON.stringify(calls)).not.toMatch(/Asha|ABCDE|villager|11111111/);
+    play.mockRestore();
+    pause.mockRestore();
   });
 });

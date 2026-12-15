@@ -102,6 +102,39 @@ measurement, and their regression/release checks.
 The [privacy page](privacy/index.html) includes analytics opt-out. Client-reported
 scores are not anti-cheat verified; search rankings are not guaranteed.
 
+## Product analytics
+
+The private [stats dashboard](https://games.vanshul.com/stats/) separates legacy
+page-load counts from detailed product activity. The collector in
+`assets/analytics.js` uses explicit, validated events from `shared/telemetry.ts`;
+never pass player input, room identifiers, tokens, roles or arbitrary error text.
+New events use tab-session IDs (separate on the Mafia domain), not account IDs.
+DNT, GPC, blocked storage and the per-domain opt-out disable collection.
+
+The product dataset covers game starts/finishes, foreground time, coarse device
+layout/referrals, navigation, errors, and Mafia room flow, settings and avatars.
+Avatar selections mean successful changes; avatar uses mean the choice worn at
+the lobby-to-game transition, once per participant. Rejoining an active game
+does not create another start/use. Counts are best-effort client observations,
+not trustworthy billing metrics or matched conversion cohorts. Disconnections,
+opt-outs and window boundaries can make finishes differ from starts.
+
+Apply `supabase/migrations/20261215_product_analytics.sql` after the base schema:
+`node scripts/analytics-migrate.mjs --apply` validates twice in PGlite, applies it,
+and verifies private access and a daily pg_cron retention job. Run without
+`--apply` for local validation. Deploy this additive migration **before** the
+client/dashboard. Detailed rows expire after 90 days; legacy traffic is unchanged.
+Limits: 20 events/batch, 100 queued locally, two retries, 600 events/session/hour,
+10,000 attempts/day globally. The dashboard exposes today's intake budget.
+These limits bound storage, not anonymous-request bandwidth or deliberate spam;
+evaluate observed database usage before increasing them.
+
+`npm run build:games` also generates the dashboard's avatar-name catalog from
+Mafia's actual artwork definitions. Keep avatar IDs stable and bump the cast
+version in both collector/SQL contracts when replacing the artwork. Use
+`npx vitest run tests/product-analytics.test.ts tests/telemetry.test.ts tests/stats.test.ts tests/mafia-dom.test.ts`
+and the browser suite to validate collection, privacy and rendering.
+
 ---
 
 ## 📄 License

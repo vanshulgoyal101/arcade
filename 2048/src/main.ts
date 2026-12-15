@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import { Game, SIZE, WIN_TILE, highestTile, type Direction, type Status } from './game';
@@ -160,12 +161,14 @@ function scheduleBestSync(): void {
 }
 
 // ---- input ----
+
 function tryMove(dir: Direction): void {
   if (!game.isPlaying()) return;
   landSlide();
   const before = game.score;
   const previousBest = game.best;
   if (!game.move(dir)) return;
+  beginRun();
   if (game.best > previousBest) scheduleBestSync();
 
   // Slide the tiles that exist now; the layer is rebuilt once they arrive, which
@@ -269,6 +272,7 @@ function continueAfterWin(): void {
 }
 
 function endGame(): void {
+  completeRun();
   sfx.gameOver();
   const newBest = game.end();
   const tile = highestTile(game.board);
@@ -311,6 +315,7 @@ function wireShare(): void {
 
 // ---- lifecycle ----
 function start(): void {
+  resetRunTracking();
   resultOverlay.reset();
   clearTimeout(settle);
   settle = 0;

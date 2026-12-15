@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking, track } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import { fmtScore } from '../../shared/format';
@@ -168,6 +169,7 @@ function closeModal(): void {
   resultOverlay.reset();
 }
 
+
 function openEndlessModal(): void {
   const best = game.store.endlessBest;
   // A colour game should answer in colour: show the target beside the guess
@@ -238,10 +240,12 @@ function handleSubmit(): void {
   const now = performance.now();
   if (now - lastSubmitAt < 400) return;
   lastSubmitAt = now;
+  beginRun();
   if (!inProgress) { inProgress = true; setDiffLocked(true); }
   const result = game.submit();
 
   if (result.gameOver) {
+    completeRun();
     inProgress = false;
     setDiffLocked(false);
     sfx.gameOver();
@@ -272,12 +276,14 @@ diff.querySelectorAll<HTMLButtonElement>('.diff-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     if (inProgress) return; // no difficulty changes mid-run
     game.setDifficulty(btn.dataset.diff as Difficulty);
+    track('game_setting', `difficulty-${game.difficulty}`);
     renderControls();
     renderHint();
   });
 });
 
 function restartEndless(): void {
+  resetRunTracking();
   closeModal();
   game.startEndless();
   renderAll();

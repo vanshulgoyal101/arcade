@@ -13,7 +13,7 @@ const VERSIONED = [
   { file: 'assets/catalog.js', version: 4, digest: '8044b68fff7e0203' },
   { file: 'assets/register-sw.js', version: 2, digest: 'b4bad402ce152fea' },
   { file: 'assets/auth.js', version: 32, digest: 'b71eaa8853a79457' },
-  { file: 'assets/analytics.js', version: 4, digest: 'c2aba89b64a57c82' },
+  { file: 'assets/analytics.js', version: 5, digest: '9feb7a223b5b9886' },
 ] as const;
 
 // assets/games.js is imported by module specifier rather than from index.html,
@@ -39,7 +39,7 @@ describe('versioned hub assets', () => {
   it('uses the same analytics version on every game and privacy page', () => {
     const games = readdirSync('.').filter(name => existsSync(`${name}/template.html`));
     for (const file of ['privacy/index.html', ...games.map(game => `${game}/template.html`)]) {
-      expect(read(file)).toContain('/assets/analytics.js?v=4');
+      expect(read(file)).toContain('/assets/analytics.js?v=5');
     }
   });
   for (const { file, version, digest } of VERSIONED) {

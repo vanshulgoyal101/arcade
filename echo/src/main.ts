@@ -1,3 +1,4 @@
+import { beginRun, completeRun, track } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import { EchoGame } from './game';
@@ -210,7 +211,9 @@ async function onPad(i: number): Promise<void> {
   gameOver();
 }
 
+
 function gameOver(): void {
+  completeRun();
   acceptingInput = false;
   sfx.gameOver();
   const reached = game.sequence.length - 1;
@@ -262,6 +265,7 @@ function showGameOver(reached: number, newBest: boolean): void {
 
 function startGame(): void {
   if (playing) return;
+  beginRun();
   clearTimeout(revealTimer);
   resultOverlay.reset();
   acceptingInput = false;
@@ -282,6 +286,7 @@ modeToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
   b.addEventListener('click', () => {
     if (playing) return;
     game.setStrict(b.dataset.strict === 'true');
+    track('game_setting', 'strict', Number(game.strict));
     game.reset();
     renderToggles();
     renderHud();
@@ -291,6 +296,7 @@ padToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
   b.addEventListener('click', () => {
     if (playing) return;
     game.setPads(Number(b.dataset.pads));
+    track('game_setting', 'pads', game.pads);
     buildPads();
     renderToggles();
     renderHud();

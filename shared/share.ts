@@ -4,6 +4,7 @@
 
 export { copyToClipboard } from './clipboard';
 import { copyToClipboard } from './clipboard';
+import { track } from './telemetry';
 
 export type ShareOutcome = 'shared' | 'cancelled' | 'copied-image' | 'copied-text' | 'failed';
 
@@ -40,6 +41,7 @@ function isMobileLike(): boolean {
 }
 
 export async function shareResult(opts: ShareResultOptions): Promise<ShareOutcome> {
+  track('interaction', 'share');
   const { title, text, url, blob, filename = 'result.png' } = opts;
   const nav = navigator as ShareCapableNavigator;
   const canShare = typeof nav.canShare === 'function';

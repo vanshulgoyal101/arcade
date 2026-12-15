@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking, track } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import { fmtScore } from '../../shared/format';
@@ -151,8 +152,10 @@ function newRound(): void {
   renderOptions();
 }
 
+
 function onAnswer(name: string, btn: HTMLButtonElement): void {
   if (answered) return;
+  beginRun();
   answered = true;
   if (!inProgress) { inProgress = true; setDiffLocked(true); }
   sfx.select();
@@ -170,6 +173,7 @@ function onAnswer(name: string, btn: HTMLButtonElement): void {
 }
 
 function endGame(newBest: boolean): void {
+  completeRun();
   inProgress = false;
   setDiffLocked(false);
   const best = game.best;
@@ -219,6 +223,7 @@ function endGame(newBest: boolean): void {
 }
 
 function startGame(): void {
+  resetRunTracking();
   runId++;
   resultOverlay.reset();
   answered = false;
@@ -234,6 +239,7 @@ modeToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
   b.addEventListener('click', () => {
     sfx.click();
     game.setMode(b.dataset.mode as Mode);
+    track('game_setting', `mode-${game.mode}`);
     modeToggle.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
     b.classList.add('active');
     hint.textContent = game.mode === 'flag' ? 'Whose flag is this?' : 'Which country has this capital?';
@@ -246,6 +252,7 @@ diffToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
     if (inProgress) return; // no difficulty changes mid-game
     sfx.click();
     game.setDifficulty(b.dataset.diff as Difficulty);
+    track('game_setting', `difficulty-${game.difficulty}`);
     diffToggle.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
     b.classList.add('active');
     startGame();

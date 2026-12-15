@@ -1,3 +1,4 @@
+import { beginRun, completeRun, resetRunTracking, track } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import * as sfx from '../../shared/sfx';
@@ -146,7 +147,9 @@ function loop(ts: number): void {
   rafId = requestAnimationFrame(loop);
 }
 
+
 function endRun(now: number): void {
+  completeRun();
   cancelAnimationFrame(rafId);
   const { stats, newBest } = game.finish(now);
   field.blur();
@@ -190,6 +193,7 @@ function endRun(now: number): void {
 }
 
 function resetRun(): void {
+  resetRunTracking();
   resultOverlay.reset();
   cancelAnimationFrame(rafId);
   game.reset();
@@ -207,6 +211,7 @@ function resetRun(): void {
 // ---- input ----
 function startIfNeeded(): void {
   if (!game.started) {
+    beginRun();
     game.begin(performance.now());
     rafId = requestAnimationFrame(loop);
   }
@@ -245,6 +250,7 @@ durToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
     durToggle.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
     b.classList.add('active');
     game.setDuration(Number(b.dataset.dur) as Duration);
+    track('game_setting', 'duration', game.duration);
     resetRun();
   });
 });

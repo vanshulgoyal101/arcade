@@ -1,3 +1,4 @@
+import { beginRun, completeRun, track } from '../../shared/telemetry';
 import './styles.css';
 import { makeDismissable } from '../../shared/overlay';
 import { DigitGame, type Mode } from './game';
@@ -157,7 +158,9 @@ function flashOk(): void {
   stage.innerHTML = `<div class="digit" style="color:var(--accent)">✓</div>`;
 }
 
+
 function gameOver(): void {
+  completeRun();
   running = false;
   accepting = false;
   setKeypad(false);
@@ -200,6 +203,7 @@ function gameOver(): void {
 
 function startRun(): void {
   if (running) return;
+  beginRun();
   running = true;
   resultOverlay.reset();
   startWrap.classList.add('hidden');
@@ -244,6 +248,7 @@ modeToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
   b.addEventListener('click', () => {
     if (modeToggle.classList.contains('locked')) return;
     game.setMode(b.dataset.mode as Mode);
+    track('game_setting', `mode-${game.mode}`);
     modeToggle.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
     b.classList.add('active');
     renderHud();

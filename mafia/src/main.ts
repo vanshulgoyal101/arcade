@@ -1,3 +1,4 @@
+import { track } from '../../shared/telemetry';
 import './styles.css';
 import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
 import { AVATAR_COUNT, AVATAR_ORDER, avatarArt, avatarName, avatarTagline } from './avatars';
@@ -7,6 +8,7 @@ import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnable
 const STORE_KEY = 'mafia.v1';
 const MIN_PLAYERS = 4;
 const MAX_PLAYERS = 12;
+
 
 interface Store { name: string; rooms: Record<string, string>; avatar?: number | null }
 
@@ -91,6 +93,7 @@ function renderConnection(): void {
 
 function setConnectionLost(lost: boolean): void {
   if (connectionLost === lost) return;
+  if (token) track('connection', lost ? 'lost' : 'restored');
   connectionLost = lost;
   renderConnection();
 }
@@ -116,6 +119,7 @@ let voiceLoaded = false;
 voiceBtn.addEventListener('click', () => {
   const on = !voiceEnabled(view?.moderated);
   setVoiceEnabled(on);
+  track('setting', 'voice', Number(on));
   renderVoice();
   toast(on ? 'Narrator voice on' : 'Narrator voice off');
   if (on && view && view.phase !== 'lobby') { unlockVoice(); speak(phaseClips(view), view.moderated); }
@@ -236,6 +240,9 @@ async function runNow<T>(task: () => Promise<T>, button?: HTMLButtonElement | nu
   try {
     return await task();
   } catch (error) {
+    const raw = error instanceof ApiError ? error.code : 'other';
+    const code = raw === 'room_not_found' ? 'room_missing' : ['slow_down', 'busy'].includes(raw) ? 'rate_limit' : raw;
+    track('error', ['network', 'room_missing', 'room_full', 'rate_limit', 'phase_closed'].includes(code) ? code : 'other');
     if (error instanceof ApiError && error.code === 'not_in_room') leaveLocal('You are no longer in that room.');
     else toast(error instanceof Error ? error.message : 'Something went wrong.');
     return undefined;
@@ -288,6 +295,14 @@ function apply(next: View, broadcast = false): void {
   clockSynced = true;
   if (previous && next.version < previous.version && next.code === previous.code) return;
   view = next;
+  if (!previous || previous.code !== next.code || previous.phase !== next.phase || previous.round !== next.round) {
+    track('phase', next.phase, Math.min(100, next.round));
+  }
+  if (previous?.code === next.code && previous.phase === 'lobby' && next.phase === 'night') {
+    track('game_start');
+    track('avatar_use', 'cast-v2', validAvatar(next.me.avatar) ?? 0);
+  }
+  if (previous?.code === next.code && previous.phase !== 'over' && next.phase === 'over') track('game_complete');
   if (!channel || previous?.channel !== next.channel) {
     channel?.close();
     channel = null;
@@ -336,7 +351,10 @@ function pickAvatar(value: number | null): void {
   screen.querySelector<HTMLElement>('[data-action="avatar-menu"]')?.focus({ preventScroll: true });
   if (validAvatar(view.me.avatar) === value) return;
   const t = token;
-  void run(async () => apply(await api.avatar(t, value), true));
+  void run(async () => {
+    apply(await api.avatar(t, value), true);
+    track('avatar_select', 'cast-v2', value ?? 0);
+  });
 }
 
 function closeAvatarMenu(refocus: boolean): void {
@@ -833,6 +851,7 @@ screen.addEventListener('click', (event) => {
       void run(async () => {
         try {
           apply(await api.host(t, 'advance', { phase, round }), true);
+          track('host_action', 'advance');
         } catch (error) {
           if (error instanceof ApiError && error.code === 'phase_closed') void refresh();
           throw error;
@@ -841,10 +860,10 @@ screen.addEventListener('click', (event) => {
       break;
     }
     case 'rematch':
-      void run(async () => apply(await api.host(t, 'rematch'), true), button);
+      void run(async () => { apply(await api.host(t, 'rematch'), true); track('host_action', 'rematch'); }, button);
       break;
     case 'kick':
-      void run(async () => apply(await api.host(t, 'kick', { seat }), true), button);
+      void run(async () => { apply(await api.host(t, 'kick', { seat }), true); track('host_action', 'kick'); }, button);
       break;
     case 'offer-host':
       pendingHost = seat;
@@ -862,6 +881,7 @@ screen.addEventListener('click', (event) => {
       void run(async () => {
         try {
           apply(await api.host(t, 'transfer', { seat }), true);
+          track('host_action', 'transfer');
           toast(`${name} is now the ${title}.`);
         } finally {
           pendingHost = null;
@@ -871,13 +891,22 @@ screen.addEventListener('click', (event) => {
       break;
     }
     case 'day':
-      void run(async () => apply(await api.host(t, 'settings', { day: Number(button.dataset.value) }), true), button);
+      void run(async () => {
+        const day = Number(button.dataset.value);
+        apply(await api.host(t, 'settings', { day }), true);
+        track('setting', 'day', day);
+      }, button);
       break;
     case 'mafia':
-      void run(async () => apply(await api.host(t, 'settings', { mafia: Number(button.dataset.value) }), true), button);
+      void run(async () => {
+        const mafia = Number(button.dataset.value);
+        apply(await api.host(t, 'settings', { mafia }), true);
+        track('setting', 'mafia', mafia);
+      }, button);
       break;
     case 'avatar-menu':
       avatarMenu = !avatarMenu;
+      if (avatarMenu) track('avatar_picker');
       avatarMenuFresh = avatarMenu;
       render();
       if (avatarMenu) screen.querySelector<HTMLElement>('.av-opt[aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -894,6 +923,7 @@ screen.addEventListener('click', (event) => {
     case 'leave':
       void run(async () => {
         await api.leave(t);
+        track('room_left');
         channel?.ping();
         leaveLocal('You left the room.');
       }, button);
@@ -930,7 +960,11 @@ screen.addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   if (input.dataset.action === 'reveal' && view && token) {
     const t = token;
-    void run(async () => apply(await api.host(t, 'settings', { reveal: input.checked }), true));
+    const reveal = input.checked;
+    void run(async () => {
+      apply(await api.host(t, 'settings', { reveal }), true);
+      track('setting', 'reveal', Number(reveal));
+    });
   }
 });
 
@@ -951,10 +985,20 @@ screen.addEventListener('submit', (event) => {
   if (form.dataset.mode === 'join') {
     if (!/^[A-Z]{5}$/.test(code)) { toast('Room codes are 5 letters.'); form.querySelector<HTMLInputElement>('#code')?.focus(); return; }
     if (store.rooms[code]) { enter(code, store.rooms[code]); return; }
-    void run(async () => { const joined = await api.join(code, name); enter(joined.code, joined.token); }, submit);
+    track('room_join_attempt');
+    void run(async () => {
+      const joined = await api.join(code, name);
+      track('room_joined');
+      enter(joined.code, joined.token);
+    }, submit);
   } else {
     const moderated = form.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value === 'moderator';
-    void run(async () => { const created = await api.create(name, moderated); enter(created.code, created.token); }, submit);
+    track('room_create_attempt', moderated ? 'moderator' : 'app');
+    void run(async () => {
+      const created = await api.create(name, moderated);
+      track('room_created', moderated ? 'moderator' : 'app');
+      enter(created.code, created.token);
+    }, submit);
   }
 });
 

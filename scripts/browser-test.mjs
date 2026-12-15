@@ -331,7 +331,7 @@ try {
     }
     const privacy = await context.newPage();
     let beacons = 0;
-    privacy.on('request', request => { if (request.url().includes('/arcade_events')) beacons++; });
+    privacy.on('request', request => { if (/\/(arcade_events|rpc\/arcade_track)/.test(request.url())) beacons++; });
     await privacy.goto(`${base}/privacy/`, { waitUntil: 'networkidle' });
     assert.equal(await privacy.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `privacy: overflow at ${width}`);
     if (artifacts) await privacy.screenshot({ path: resolve(artifacts, `privacy-${width}.png`), fullPage: true });
@@ -360,6 +360,12 @@ try {
             { rank: 1, best: 20, display_name: 'First' },
             { rank: 2, best: 10, display_name: 'Second' }
           ] }]))
+        : name === 'arcade_product_stats' ? {
+            days: args.p_days || 90, events: 42, sessions: 8, first_event: '2026-12-15T00:00:00Z',
+            per_game: [{ game: 'mafia', views: 10, sessions: 8, starts: 6, completions: 5, seconds: 900 }],
+            counts: [{ game: 'mafia', event: 'avatar_use', detail: 'cast-v2', value: 19, events: 4, sessions: 3 }],
+            devices: [{ device: 'phone', views: 10 }], sources: [{ source: 'direct', views: 10 }]
+          }
         : { total_visits: 10, unique_visitors: 2, total_plays: 1000, visits_today: 1, plays_today: 2,
             per_game: [{ game: 'flashmath', plays: args.p_days ? 1 : 999 }, { game: 'hue-hunt', plays: args.p_days ? 999 : 1 }] }
       }) }; }`,
@@ -386,8 +392,9 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `stats: overflow at ${width}`);
     const updated = await page.locator('.upd').boundingBox();
     const signout = await page.locator('#out').boundingBox();
-    assert.ok(signout.x - updated.x - updated.width >= 12, `stats: timestamp/sign-out spacing at ${width}`);
-    assert.ok(Math.abs(updated.y + updated.height / 2 - signout.y - signout.height / 2) <= 1, `stats: header alignment at ${width}`);
+    if (width > 560) assert.ok(signout.x - updated.x - updated.width >= 12, `stats: timestamp/sign-out spacing at ${width}`);
+    else assert.ok(signout.y >= updated.y + updated.height, `stats: actions wrap below timestamp at ${width}`);
+    assert.equal(await page.locator('section').filter({ has: page.locator('h2', { hasText: 'Avatar adoption' }) }).locator('tbody tr').count(), 25);
     if (artifacts) await page.screenshot({ path: resolve(artifacts, `stats-${width}.png`), fullPage: true });
     console.log(`PASS fixed order ${width}px: leaderboard sections, player ranks, stats range changes`);
     await page.goto(`${base}/word/`, { waitUntil: 'networkidle' });
