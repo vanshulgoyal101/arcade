@@ -58,13 +58,6 @@
     <image:image><image:loc>https://games.vanshul.com/assets/og/hue-hunt.png</image:loc></image:image>
   </url>
   <url>
-    <loc>https://games.vanshul.com/mafia/</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-    <image:image><image:loc>https://games.vanshul.com/assets/og/mafia.png</image:loc></image:image>
-  </url>
-  <url>
     <loc>https://games.vanshul.com/privacy/</loc>
     <lastmod>2026-12-15</lastmod>
     <changefreq>weekly</changefreq>
