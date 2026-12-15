@@ -447,6 +447,10 @@ describe('mafia/dom', () => {
     click(app.querySelector('[data-action="avatar-menu"]'));
     expect(app.querySelectorAll('.av-opt').length).toBe(16);
     expect(app.querySelector('.av-opt[aria-pressed="true"]')?.getAttribute('data-value')).toBe('0');
+    expect(app.querySelector('.av-caption strong')?.textContent).toBe('Your initial');
+    app.querySelector('.av-opt[data-value="1"]')?.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(app.querySelector('.av-caption strong')?.textContent).toBe('Crimson Don');
+    expect(app.querySelector('.av-caption small')?.textContent).toMatch(/favors/i);
     expect(app.querySelector('.av-menu')?.classList.contains('fresh')).toBe(true);
     api.state.mockResolvedValue({ ...lobby, version: 3 });
     window.dispatchEvent(new Event('online'));

@@ -1,17 +1,22 @@
 interface Avatar {
   name: string;
+  tagline: string;
   colors: [string, string, string];
   accessory: string;
 }
 
 const face = (skin: string) => `
-  <path d="M17 18c0-7 3.2-11 7-11s7 4 7 11v4c0 5-3.1 9-7 9s-7-4-7-9z" fill="${skin}"/>
+  <circle cx="16.8" cy="21" r="2" fill="${skin}"/><circle cx="31.2" cy="21" r="2" fill="${skin}"/>
+  <path d="M17 18c0-7 3.2-11 7-11s7 4 7 11v4c0 5-3.1 9-7 9s-7-4-7-9z" fill="${skin}" stroke="#18131d" stroke-opacity=".4" stroke-width=".8"/>
+  <path d="M19 14c1.4-3 3.1-4.4 5.2-4.4" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.2" stroke-linecap="round"/>
   <path d="M19.5 20.5h2.5M26 20.5h2.5" stroke="#18131d" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M24 21v2.5l-1 1h2" fill="none" stroke="#6b3b3d" stroke-opacity=".65" stroke-width=".8" stroke-linecap="round"/>
   <path d="M22 26c1.3.8 2.7.8 4 0" fill="none" stroke="#9b5360" stroke-width="1.2" stroke-linecap="round"/>`;
 
 const AVATARS: Avatar[] = [
   {
     name: 'Crimson Don',
+    tagline: 'Deals in favors, never receipts',
     colors: ['#591c2d', '#f4c095', '#e7485f'],
     accessory: `
       <path d="M13 14h22l-3-4H18z" fill="#17131d"/><path d="M18 10l2-6h10l2 6" fill="#24202d"/>
@@ -20,6 +25,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Velvet Widow',
+    tagline: 'A smile sharpened into a weapon',
     colors: ['#40195f', '#df9d84', '#c767e3'],
     accessory: `
       <path d="M15 19c0-9 4-14 9-14s9 5 9 14l-3-3-2-7-8 1-3 7z" fill="#201329"/>
@@ -29,6 +35,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Neon Hacker',
+    tagline: 'Owns every camera in the city',
     colors: ['#083f4f', '#c98c76', '#28e0cf'],
     accessory: `
       <path d="M15 16c1-8 4-11 9-11s8 3 9 11l-5-5-10 4z" fill="#10242c"/>
@@ -38,6 +45,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Golden Boss',
+    tagline: 'Built an empire before breakfast',
     colors: ['#5b4110', '#8e513e', '#f3bd38'],
     accessory: `
       <path d="M17 11l2-7 5 4 5-4 2 7z" fill="#f3bd38" stroke="#ffe59a"/>
@@ -47,6 +55,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Porcelain Phantom',
+    tagline: 'Nobody has seen the face beneath',
     colors: ['#26304f', '#e8e4dc', '#84a2ff'],
     accessory: `
       <path d="M15 17c0-8 4-13 9-13s9 5 9 13l-4-5-10 1z" fill="#17203a"/>
@@ -56,6 +65,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Card Shark',
+    tagline: 'Always knows the river card',
     colors: ['#174738', '#b86f4f', '#50d890'],
     accessory: `
       <path d="M15 16c1-8 4-11 9-11s8 3 9 11l-9-5z" fill="#16221d"/>
@@ -65,6 +75,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Moon Oracle',
+    tagline: 'Heard tonight’s secret yesterday',
     colors: ['#32225f', '#7b4938', '#9c81ff'],
     accessory: `
       <path d="M14 14c3-8 6-11 10-11s7 3 10 11l-6-3H18z" fill="#543b8b"/>
@@ -75,6 +86,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Street Ace',
+    tagline: 'Fast talk, faster getaway',
     colors: ['#4f2321', '#d09068', '#ff754f'],
     accessory: `
       <path d="M15 14c2-7 5-10 10-10 4 0 7 2 9 6l-12-1-5 6z" fill="#b63f32"/>
@@ -84,6 +96,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Diamond Dame',
+    tagline: 'Cold sparkle, flawless alibi',
     colors: ['#183c58', '#d99b76', '#55c9ef'],
     accessory: `
       <path d="M15 18c0-9 4-14 9-14s9 5 9 14l-4-6-10-2-3 9z" fill="#142936"/>
@@ -94,6 +107,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Silent Blade',
+    tagline: 'The room goes quiet first',
     colors: ['#332c38', '#9d6552', '#aaa2b5'],
     accessory: `
       <path d="M13 19C14 9 18 4 24 4s10 5 11 15l-5-5H18z" fill="#1d1b22"/>
@@ -104,6 +118,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Clockwork Gent',
+    tagline: 'Every betrayal arrives on time',
     colors: ['#4b351b', '#e1aa7d', '#d99b3d'],
     accessory: `
       <path d="M14 14h20l-4-4H18z" fill="#3b2919"/><path d="M19 10V4h10v6" fill="#49331d"/>
@@ -113,6 +128,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Scarlet Rose',
+    tagline: 'Beautiful things still have thorns',
     colors: ['#511c2f', '#b76e58', '#ec4266'],
     accessory: `
       <path d="M13 14h22l-4-5H17z" fill="#28141e"/><path d="M18 9c2-6 10-7 13 0" fill="#321824"/>
@@ -122,6 +138,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Midnight Raven',
+    tagline: 'Carries messages no one survives',
     colors: ['#222b4d', '#d8d1c5', '#7185e8'],
     accessory: `
       <path d="M13 16c2-9 5-13 11-13s9 4 11 13l-6-5H19z" fill="#111523"/>
@@ -131,6 +148,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'The Wildcard',
+    tagline: 'Even the Mafia avoids this one',
     colors: ['#45245d', '#f0d7b4', '#d260e8'],
     accessory: `
       <path d="M14 13l3-9 7 6 7-6 3 9-5-2-5 3-5-3z" fill="#743a92"/>
@@ -141,6 +159,7 @@ const AVATARS: Avatar[] = [
   },
   {
     name: 'Undercover',
+    tagline: 'Three names, zero fingerprints',
     colors: ['#173d49', '#7f4e3e', '#4eb4c6'],
     accessory: `
       <path d="M12 14h24l-5-4H17z" fill="#183039"/><path d="M18 10l2-6h9l3 6" fill="#203c45"/>
@@ -152,13 +171,16 @@ const AVATARS: Avatar[] = [
 
 export const AVATAR_COUNT = AVATARS.length;
 export const avatarName = (avatar: number): string => AVATARS[avatar - 1]?.name ?? 'Unknown';
+export const avatarTagline = (avatar: number): string => AVATARS[avatar - 1]?.tagline ?? '';
 
 export function avatarArt(avatar: number): string {
   const design = AVATARS[avatar - 1];
   if (!design) return '';
   const [background, skin, accent] = design.colors;
-  return `<svg class="avatar-art" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+  return `<svg class="avatar-art" viewBox="2 2 44 44" aria-hidden="true" focusable="false">
     <circle cx="24" cy="24" r="23" fill="${background}"/>
+    <circle cx="16" cy="13" r="13" fill="${accent}" opacity=".13"/>
+    <path d="M8 35c8 5 24 6 33-3" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="5"/>
     <circle cx="24" cy="24" r="22.25" fill="none" stroke="${accent}" stroke-opacity=".45" stroke-width="1.5"/>
     ${face(skin)}
     ${design.accessory}

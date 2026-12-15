@@ -1,6 +1,6 @@
 import './styles.css';
 import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
-import { AVATAR_COUNT, avatarArt, avatarName } from './avatars';
+import { AVATAR_COUNT, avatarArt, avatarName, avatarTagline } from './avatars';
 import { ICON, ROLE_ICON } from './icons';
 import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnabled, setVoiceEnabled, canSpeak, unlockVoice, preloadVoice, stopVoice } from './narrator';
 
@@ -131,10 +131,13 @@ function myAvatar(v: View, p: Player): string {
   if (!('avatar' in v.me)) return avatar(p);
   const current = validAvatar(p.avatar) ?? 0;
   const options = Array.from({ length: AVATAR_COUNT + 1 }, (_, i) => i);
+  const captionName = current ? avatarName(current) : 'Your initial';
+  const captionTagline = current ? avatarTagline(current) : 'Keep it classic';
   return `<span class="av-wrap">
     <button type="button" class="av-btn" data-action="avatar-menu" aria-haspopup="true" aria-expanded="${avatarMenu}" aria-label="Change avatar" title="Change avatar">${avatar(p)}</button>
     ${avatarMenu ? `<span class="av-menu${avatarMenuFresh ? ' fresh' : ''}" role="group" aria-label="Choose an avatar">
-      ${options.map((n) => `<button type="button" class="av-opt" data-action="avatar" data-value="${n}" aria-pressed="${current === n}" aria-label="${n ? avatarName(n) : 'Your initial'}" title="${n ? avatarName(n) : 'Your initial'}">${n ? avatarArt(n) : `<span class="av-letter" style="--h:${hue(p.seat)}">${initial(p.name)}</span>`}</button>`).join('')}
+      ${options.map((n) => `<button type="button" class="av-opt" data-action="avatar" data-value="${n}" data-name="${n ? avatarName(n) : 'Your initial'}" data-tagline="${n ? avatarTagline(n) : 'Keep it classic'}" aria-pressed="${current === n}" aria-label="${n ? avatarName(n) : 'Your initial'}">${n ? avatarArt(n) : `<span class="av-letter" style="--h:${hue(p.seat)}">${initial(p.name)}</span>`}</button>`).join('')}
+      <span class="av-caption" aria-hidden="true"><strong>${captionName}</strong><small>${captionTagline}</small></span>
     </span>` : ''}
   </span>`;
 }
@@ -897,6 +900,18 @@ screen.addEventListener('click', (event) => {
 document.addEventListener('click', (event) => {
   if (avatarMenu && !(event.target as HTMLElement).closest?.('.av-wrap')) closeAvatarMenu(false);
 });
+
+function previewAvatar(target: EventTarget | null): void {
+  const option = (target as HTMLElement | null)?.closest<HTMLButtonElement>('.av-opt');
+  const caption = screen.querySelector<HTMLElement>('.av-caption');
+  if (!option || !caption) return;
+  const name = caption.querySelector<HTMLElement>('strong');
+  const tagline = caption.querySelector<HTMLElement>('small');
+  if (name) name.textContent = option.dataset.name ?? '';
+  if (tagline) tagline.textContent = option.dataset.tagline ?? '';
+}
+screen.addEventListener('pointerover', (event) => previewAvatar(event.target));
+screen.addEventListener('focusin', (event) => previewAvatar(event.target));
 
 screen.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && avatarMenu) { closeAvatarMenu(true); return; }
