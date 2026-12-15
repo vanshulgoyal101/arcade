@@ -208,6 +208,8 @@ token, including during an active game. A bare home URL stays on home, while a
 saved `?room=CODE` link or refresh resumes that room. Games continue while a
 player is away. Closed or removed seats disappear when rejoining is attempted;
 network failures keep the saved seat for retry.
+Legacy `games.vanshul.com/mafia/` home navigation keeps an empty `?room=` marker
+so a reload does not redirect to another origin and strand locally saved seats.
 
 Room-code copying and invite sharing remain available in every phase, for all
 players and the moderator. Native sharing falls back to the shared clipboard

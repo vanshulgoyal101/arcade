@@ -645,6 +645,28 @@ describe('mafia/dom', () => {
       expect(app.innerHTML).not.toContain(OTHER);
     });
 
+    it('keeps legacy-origin home reloads from redirecting away from saved seats', async () => {
+      vi.stubGlobal('location', {
+        hostname: 'games.vanshul.com', origin: 'https://games.vanshul.com',
+        pathname: '/mafia/', search: '?room=ABCDE',
+      });
+      const replace = vi.spyOn(history, 'replaceState');
+      try {
+        const app = await rejoin(makeView());
+        await flush();
+        expect(app.querySelector('#back')?.getAttribute('href')).toBe('/mafia/?room=');
+        click(app.querySelector('[data-action="share"]')!);
+        await flush();
+        expect(writeText).toHaveBeenLastCalledWith('https://mafia.vanshul.com/?room=ABCDE');
+        app.querySelector<HTMLAnchorElement>('#back')!.click();
+        expect(replace).toHaveBeenLastCalledWith(null, '', '/mafia/?room=');
+        expect(app.querySelector('[data-action="rejoin"][data-code="ABCDE"]')).not.toBeNull();
+      } finally {
+        replace.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('preserves the entered room code and name when switching home tabs', async () => {
       const app = await load();
       click(app.querySelector('[data-tab="join"]')!);

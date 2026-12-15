@@ -37,6 +37,8 @@ const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => `
 const ON_MAFIA_HOST = location.hostname === 'mafia.vanshul.com';
 const PRODUCTION = ON_MAFIA_HOST || location.hostname === 'games.vanshul.com';
 const ARCADE_URL = ON_MAFIA_HOST ? 'https://games.vanshul.com/' : '/';
+// Keep legacy seats on their original origin instead of triggering the Worker's canonical redirect.
+const MAFIA_HOME = `${location.pathname}${location.hostname === 'games.vanshul.com' ? '?room=' : ''}`;
 const codeFromUrl = () => (new URLSearchParams(location.search).get('room') ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
 
 // ---------- shell ----------
@@ -99,7 +101,7 @@ function renderConnection(): void {
 }
 
 function renderBack(): void {
-  backLink.href = token ? location.pathname : ARCADE_URL;
+  backLink.href = token ? MAFIA_HOME : ARCADE_URL;
   backLink.textContent = token ? '← Mafia' : '← Arcade';
   backLink.setAttribute('aria-label', token ? 'Back to Mafia home' : 'Back to Arcade');
 }
@@ -235,7 +237,7 @@ function inviteUrl(code: string): string {
 }
 
 function setUrl(code: string | null): void {
-  const url = code ? `${location.pathname}?room=${code}` : location.pathname;
+  const url = code ? `${location.pathname}?room=${code}` : MAFIA_HOME;
   try { history.replaceState(null, '', url); } catch { /* ignore */ }
 }
 
