@@ -1,6 +1,11 @@
-# Deploy: cd workers/mafia-redirect && npx wrangler deploy (creates the mafia.vanshul.com DNS record)
+# Deploy: cd workers/mafia-redirect && script -q /dev/null npx -y wrangler@4.20.0 deploy
+# Serves the Mafia game at mafia.vanshul.com (custom domain) and moves the bare
+# games.vanshul.com/mafia/ page there (route). See worker.js.
 name = "mafia-redirect"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 workers_dev = false
-routes = [{ pattern = "mafia.vanshul.com", custom_domain = true }]
+routes = [
+  { pattern = "mafia.vanshul.com", custom_domain = true },
+  { pattern = "games.vanshul.com/mafia*", zone_name = "vanshul.com" },
+]

@@ -30,6 +30,10 @@ const store = loadStore();
 const saveStore = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch { /* ignore */ } };
 
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// The game lives at mafia.vanshul.com; invites always use that short public URL in production.
+const ON_MAFIA_HOST = location.hostname === 'mafia.vanshul.com';
+const PRODUCTION = ON_MAFIA_HOST || location.hostname === 'games.vanshul.com';
+const ARCADE_URL = ON_MAFIA_HOST ? 'https://games.vanshul.com/' : '/';
 const codeFromUrl = () => (new URLSearchParams(location.search).get('room') ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
 
 // ---------- shell ----------
@@ -37,7 +41,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
   <div class="shell">
     <header class="topbar">
-      <a class="back" href="/">← Arcade</a>
+      <a class="back" href="${ARCADE_URL}">← Arcade</a>
       <h1 class="title">${ICON.mask(22)} Mafia</h1>
       <div class="top-actions"><button type="button" class="icon-btn" id="voice"></button></div>
     </header>
@@ -204,7 +208,7 @@ export function roleMix(count: number, pick = 0): string {
 }
 
 function inviteUrl(code: string): string {
-  return `${location.origin}/mafia/?room=${code}`;
+  return `${PRODUCTION ? 'https://mafia.vanshul.com/' : `${location.origin}${location.pathname}`}?room=${code}`;
 }
 
 function setUrl(code: string | null): void {

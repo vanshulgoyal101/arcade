@@ -92,6 +92,13 @@ describe('search and accessibility contracts', () => {
     expect(Number(app.offers.price)).toBe(0);
     expect(app.isAccessibleForFree).toBe(true);
     const breadcrumb = graph.find(schema => schema['@type'] === 'BreadcrumbList');
+    if (game === 'mafia') {
+      // Mafia is the home page of its own domain, so it names that site instead of a breadcrumb.
+      expect(canonical).toBe('https://mafia.vanshul.com/');
+      expect(breadcrumb).toBeUndefined();
+      expect(graph.find(schema => schema['@type'] === 'WebSite')?.url).toBe(canonical);
+      return;
+    }
     expect(breadcrumb.itemListElement.map((item: { item: string }) => item.item)).toEqual(['https://games.vanshul.com/', canonical]);
   });
 
@@ -109,7 +116,8 @@ describe('search and accessibility contracts', () => {
 
   it.each(pages)('%s has one canonical URL, useful metadata, and working image references', (path) => {
     const document = parse(path);
-    const expected = `https://games.vanshul.com/${path === 'index.html' ? '' : path.split('/')[0] + '/'}`;
+    const expected = path.startsWith('mafia/') ? 'https://mafia.vanshul.com/'
+      : `https://games.vanshul.com/${path === 'index.html' ? '' : path.split('/')[0] + '/'}`;
     expect(document.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(expected);
     expect(document.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(expected);

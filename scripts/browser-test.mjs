@@ -35,7 +35,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   await verifyLayoutStability(browser, base);
   for (const width of [1440, 1024, 390, 320]) {
     for (const signedIn of [false, true]) {
@@ -175,12 +175,12 @@ try {
       page.on('response', response => { if (response.url().startsWith(base) && response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
       await page.goto(`${base}/`, { waitUntil: 'networkidle' });
       const party = page.locator('.party-card');
-      assert.equal(await party.getAttribute('href'), 'mafia/', 'hub: Play with friends banner links to Mafia');
+      assert.equal(await party.getAttribute('href'), 'https://mafia.vanshul.com/', 'hub: Play with friends banner links to Mafia');
       const box = await party.boundingBox();
       const firstCard = await page.locator('.grid a.card').first().boundingBox();
       assert(box.y + box.height <= firstCard.y, 'hub: Mafia is featured above the grid');
-      await party.click();
-      await page.waitForURL(`${base}/mafia/`);
+      // The banner points at the production domain; exercise the same page locally.
+      await page.goto(`${base}/mafia/`);
       errors.length = 0; // the hub's own offline auth bail-out is not Mafia's concern
       await page.locator('#entry[data-mode="host"]').waitFor();
       assert.equal(await page.locator('input[name="mode"]').count(), 2);

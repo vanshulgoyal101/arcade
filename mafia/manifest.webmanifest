@@ -1,0 +1,17 @@
+{
+  "name": "Mafia — Play Online with Friends",
+  "short_name": "Mafia",
+  "description": "Free online Mafia party game for 4–12 friends on a call.",
+  "id": "/mafia/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0b10",
+  "theme_color": "#0c0d12",
+  "categories": ["games", "entertainment", "social"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
