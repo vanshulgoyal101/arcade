@@ -1,7 +1,7 @@
 import './styles.css';
 import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
 import { ICON, ROLE_ICON } from './icons';
-import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnabled, setVoiceEnabled, canSpeak, unlockVoice, preloadVoice } from './narrator';
+import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnabled, setVoiceEnabled, canSpeak, unlockVoice, preloadVoice, stopVoice } from './narrator';
 
 const STORE_KEY = 'mafia.v1';
 const MIN_PLAYERS = 4;
@@ -94,7 +94,12 @@ const avatar = (p: Pick<Player, 'seat' | 'name'>, size = '') =>
 const canTransfer = (v: View) => v.me.host && (!v.moderated || v.phase === 'lobby' || v.phase === 'over');
 /** Host-only row controls: hand over the room (with an inline confirm) and, in the lobby, remove a player. */
 function hostControls(v: View, p: Player): string {
-  if (!v.me.host || p.seat === v.me.seat) return '';
+  if (!v.me.host) return '';
+  if (p.seat === v.me.seat) {
+    // Same-width blank slots keep every row's online dot in one column.
+    const slots = (canTransfer(v) ? 1 : 0) + (v.phase === 'lobby' ? 1 : 0);
+    return '<span class="kick-slot" aria-hidden="true"></span>'.repeat(slots);
+  }
   const title = v.moderated ? 'moderator' : 'host';
   if (pendingHost === p.seat) {
     return `<span class="confirm-host" role="group" aria-label="Make ${esc(p.name)} the ${title}?">
@@ -124,9 +129,14 @@ const roleName = (role: Role | string | null) => (role && role in ROLE_INFO ? RO
 const roleTag = (role: Role | string | null) =>
   role ? `<span class="role-tag r-${esc(role)}">${ROLE_ICON[role as Role]?.(13) ?? ''}${esc(roleName(role))}</span>` : '';
 
-export function roleMix(count: number): string {
+/** Most Mafia a table can take: a third of the players, and always fewer than the town. Mirrors mafia_host 'start'. */
+export const mafiaCap = (count: number) => Math.max(1, Math.min(4, Math.ceil(count / 3), Math.floor((count - 1) / 2)));
+export const autoMafia = (count: number) => (count >= 10 ? 3 : count >= 7 ? 2 : 1);
+export const mafiaCount = (count: number, pick = 0) => Math.min(pick || autoMafia(count), mafiaCap(count));
+
+export function roleMix(count: number, pick = 0): string {
   if (count < MIN_PLAYERS) return '';
-  const mafia = count >= 10 ? 3 : count >= 7 ? 2 : 1;
+  const mafia = mafiaCount(count, pick);
   const villagers = count - mafia - 2;
   return `${mafia} Mafia · 1 Doctor · 1 Detective · ${villagers} Villager${villagers === 1 ? '' : 's'}`;
 }
@@ -194,9 +204,10 @@ function refresh(): Promise<void> {
 function apply(next: View, broadcast = false): void {
   const previous = view;
   // Server time minus local time, as seen on arrival. Each sample is low by that
-  // response's latency, so keep the best one; reset if the clocks really moved.
+  // response's latency, so keep the best one; a sample far off either way means
+  // the device clock moved, so start over from it.
   const sample = next.now - Date.now();
-  clockOffset = !clockSynced || Math.abs(sample - clockOffset) > 5000 ? sample : Math.max(clockOffset, sample);
+  clockOffset = !clockSynced || sample > clockOffset + 5000 || sample < clockOffset - 1000 ? sample : Math.max(clockOffset, sample);
   clockSynced = true;
   if (previous && next.version < previous.version && next.code === previous.code) return;
   view = next;
@@ -212,7 +223,7 @@ function apply(next: View, broadcast = false): void {
   if (previous && previous.code === next.code && !previous.me.host && next.me.host) {
     toast(next.moderated ? 'You are now the moderator.' : 'You are now the host.');
   }
-  if (pendingHost !== null && (!canTransfer(next) || !next.players.some((p) => p.seat === pendingHost))) pendingHost = null;
+  if (pendingHost !== null && (previous?.code !== next.code || !canTransfer(next) || !next.players.some((p) => p.seat === pendingHost))) pendingHost = null;
   const changedPhase = previous && (previous.phase !== next.phase || previous.round !== next.round);
   if (changedPhase) {
     if (previous.phase === 'lobby' && next.phase === 'night') showRole();
@@ -245,6 +256,8 @@ function leaveLocal(message?: string): void {
   token = null;
   view = null;
   lastKey = '';
+  pendingHost = null;
+  stopVoice();
   setUrl(null);
   render();
   if (message) toast(message);
@@ -355,6 +368,8 @@ function lobbyHtml(v: View): string {
   const missing = Math.max(0, MIN_PLAYERS - players.length);
   const s = v.settings;
   const dayOptions = [60, 120, 180, 300];
+  const pick = s.mafia ?? 0;
+  const cap = mafiaCap(Math.max(players.length, MIN_PLAYERS));
   return `
     <section class="lobby layout">
       <div class="main-col">
@@ -388,12 +403,19 @@ function lobbyHtml(v: View): string {
           <h3>Game setup</h3>
           <dl class="setup">
             <div><dt>Narration</dt><dd>${v.moderated ? `${esc(host?.name ?? 'Host')} moderates` : 'The app narrates'}</dd></div>
-            <div><dt>Roles</dt><dd>${roleMix(players.length) || `Needs ${MIN_PLAYERS}+ players`}</dd></div>
+            <div><dt>Roles</dt><dd>${roleMix(players.length, pick).split(' · ').filter(Boolean).map((part) => `<span class="nowrap">${part}</span>`).join(' · ') || `Needs ${MIN_PLAYERS}+ players`}</dd></div>
           </dl>
           <div class="setting">
             <span class="label">Discussion time</span>
             <div class="seg" role="group" aria-label="Discussion time">
               ${dayOptions.map((d) => `<button type="button" data-action="day" data-value="${d}" aria-pressed="${s.day === d}" ${isHost ? '' : 'disabled'}>${d / 60}m</button>`).join('')}
+            </div>
+          </div>
+          <div class="setting">
+            <span class="label">Mafia</span>
+            <div class="seg seg-5" role="group" aria-label="Number of Mafia">
+              <button type="button" data-action="mafia" data-value="0" aria-pressed="${pick === 0}" ${isHost ? '' : 'disabled'}>Auto</button>
+              ${[1, 2, 3, 4].map((n) => `<button type="button" data-action="mafia" data-value="${n}" aria-pressed="${pick !== 0 && Math.min(pick, cap) === n}" ${isHost && n <= cap ? '' : 'disabled'}${n > cap ? ` class="na" title="Needs ${Math.max(3 * n - 2, 2 * n + 1)}+ players"` : ''}>${n}</button>`).join('')}
             </div>
           </div>
           <label class="toggle">
@@ -425,7 +447,7 @@ function pickGrid(v: View, options: Player[], selected: number | null, opts: { a
         aria-pressed="${selected === p.seat}" ${opts.disabled || self ? 'disabled' : ''}>
         ${avatar(p, ' lg')}
         <span class="pick-name">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
-        ${opts.counts ? `<span class="tally" aria-label="${count} vote${count === 1 ? '' : 's'}">${count}</span>` : ''}
+        ${opts.counts ? `<span class="tally" aria-label="${count} vote${count === 1 ? '' : 's'}">${count || ''}</span>` : ''}
         ${marks.length ? `<span class="marks">${marks.map((m) => esc(m)).join(', ')}</span>` : ''}
       </button>`;
     }).join('')}
@@ -465,18 +487,18 @@ function nightPanel(v: View): string {
     return `<div class="panel"><h3>${ICON.target(18)} Choose your target</h3>
       <p class="muted">${partners.length ? `Agree with ${partners.map((p) => esc(p.name)).join(' and ')}. A tie is settled at random.` : 'Pick someone to eliminate tonight.'}</p>
       ${pickGrid(v, alive.filter((p) => p.role !== 'mafia'), mine, { action: 'act', marks })}
-      ${mine !== null ? `<p class="locked">Target: <strong>${esc(playerName(mine))}</strong>. You can change it until night ends.</p>` : ''}</div>`;
+      <p class="locked">${mine !== null ? `Target: <strong>${esc(playerName(mine))}</strong>. You can change it until night ends.` : 'Tap a player to choose your target.'}</p></div>`;
   }
   if (me.role === 'doctor') {
     return `<div class="panel"><h3>${ICON.shield(18)} Protect someone</h3>
       <p class="muted">If the Mafia picks them tonight, they survive. You can pick yourself.</p>
       ${pickGrid(v, alive, mine, { action: 'act' })}
-      ${mine !== null ? `<p class="locked">Protecting <strong>${esc(playerName(mine))}</strong>.</p>` : ''}</div>`;
+      <p class="locked">${mine !== null ? `Protecting <strong>${esc(playerName(mine))}</strong>.` : 'Tap a player to protect them.'}</p></div>`;
   }
   return `<div class="panel"><h3>${ICON.search(18)} Investigate someone</h3>
     <p class="muted">You'll learn at dawn whether they are Mafia.</p>
     ${pickGrid(v, alive.filter((p) => p.seat !== me.seat), mine, { action: 'act' })}
-    ${mine !== null ? `<p class="locked">Investigating <strong>${esc(playerName(mine))}</strong>.</p>` : ''}</div>`;
+    <p class="locked">${mine !== null ? `Investigating <strong>${esc(playerName(mine))}</strong>.` : 'Tap a player to investigate them.'}</p></div>`;
 }
 
 function nightResult(v: View): string {
@@ -539,9 +561,9 @@ function overPanel(v: View): string {
       ${won === null ? '' : `<p>${won ? 'You won.' : 'You lost this one.'}</p>`}</div>
     <ul class="people reveal-all">
       ${v.players.filter((p) => p.role !== 'moderator').map((p) => `
-        <li class="person${p.alive ? '' : ' dead'}">${avatar(p)}<span class="pname">${esc(p.name)}</span>${roleTag(p.role)}</li>`).join('')}
+        <li class="person${p.alive ? '' : ' dead'}${p.seat === v.me.seat ? ' me' : ''}">${avatar(p)}<span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}${p.host ? `<span class="host-mark" title="Host" aria-label="Host">${ICON.crown(13)}</span>` : ''}</span>${roleTag(p.role)}${hostControls(v, p)}</li>`).join('')}
     </ul>
-    <div class="row">
+    <div class="row over-actions">
       ${v.me.host ? '<button type="button" class="btn primary" data-action="rematch">Play again</button>' : `<p class="waiting">Waiting for ${esc(v.players.find((p) => p.host)?.name ?? 'the host')} to start another round…</p>`}
       <button type="button" class="btn ghost" data-action="leave">Leave</button>
     </div>
@@ -598,7 +620,7 @@ function gameHtml(v: View): string {
   const meta = phaseMeta(v);
   const timed = v.phase !== 'over' && v.deadline;
   const left = remaining();
-  const script = phaseScript(v);
+  const script = v.phase === 'day' && v.me.role !== 'moderator' && nightResult(v) ? 'Morning comes. Discuss who you suspect.' : phaseScript(v);
   const panel = v.phase === 'night' ? nightPanel(v) : v.phase === 'day' ? dayPanel(v) : v.phase === 'vote' ? votePanel(v) : overPanel(v);
   return `
     <section class="game layout">
@@ -616,7 +638,7 @@ function gameHtml(v: View): string {
       </div>
       <aside class="side-col">
         ${roleCard(v)}
-        ${rosterCard(v)}
+        ${v.phase === 'over' ? '' : rosterCard(v)}
         ${storyCard(v)}
       </aside>
     </section>`;
@@ -726,6 +748,9 @@ screen.addEventListener('click', (event) => {
     }
     case 'day':
       void run(async () => apply(await api.host(t, 'settings', { day: Number(button.dataset.value) }), true), button);
+      break;
+    case 'mafia':
+      void run(async () => apply(await api.host(t, 'settings', { mafia: Number(button.dataset.value) }), true), button);
       break;
     case 'toggle-role':
       shownRole = !shownRole;

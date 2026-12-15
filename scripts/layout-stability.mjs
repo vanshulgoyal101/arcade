@@ -272,9 +272,9 @@ async function verifyHub(context, base, width) {
   await page.locator('.card-art img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
   const cards = await boxes(page, selectors);
   sameBoxes(unloaded, cards, 'delayed hub artwork');
-  const columns = width >= 1200 ? 4 : width >= 620 ? 2 : 1;
+  const columns = width >= 900 ? 3 : width >= 620 ? 2 : 1;
   assert.equal(cards.filter(card => Math.abs(card.y - cards[0].y) < 1).length, columns);
-  if (columns === 4) assert(Math.abs((cards[8].x + cards[9].x + cards[9].width) / 2 - width / 2) < 1, 'final pair is centred');
+  if (columns === 3) assert(Math.abs(cards[9].x + cards[9].width / 2 - width / 2) < 1, 'final card is centred');
   const footers = await boxes(page, Array.from({ length: 10 }, (_, i) => `.grid > .card:nth-child(${i + 1}) .card-foot`));
   cards.forEach((card, i) => {
     assert(card.x >= 0 && card.x + card.width <= width, 'card fits viewport');

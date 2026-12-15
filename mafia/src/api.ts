@@ -33,7 +33,7 @@ export interface View {
   round: number;
   version: number;
   moderated: boolean;
-  settings: { day: number; night: number; vote: number; reveal: boolean };
+  settings: { day: number; night: number; vote: number; reveal: boolean; mafia?: number };
   winner: 'town' | 'mafia' | null;
   now: number;
   deadline: number | null;
@@ -50,6 +50,8 @@ const MESSAGES: Record<string, string> = {
   name_required: 'Enter a name first.',
   name_taken: 'Someone in this room already has that name.',
   room_not_found: 'No room with that code. Check it and try again.',
+  slow_down: 'Too many wrong codes. Wait a few minutes and try again.',
+  removed: 'The host removed you from this room.',
   game_started: 'That game has already started.',
   room_full: 'That room is full (12 players).',
   need_players: 'You need at least 4 players to start.',
@@ -98,7 +100,11 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 export const api = {
   create: (name: string, moderated: boolean) =>
     rpc<{ code: string; token: string }>('mafia_create', { p_name: name, p_moderated: moderated }),
-  join: (code: string, name: string) => rpc<{ code: string; token: string }>('mafia_join', { p_code: code, p_name: name }),
+  join: async (code: string, name: string) => {
+    const joined = await rpc<{ code: string; token: string } | { error: string }>('mafia_join', { p_code: code, p_name: name });
+    if ('error' in joined) throw new ApiError(joined.error);
+    return joined;
+  },
   state: (token: string) => rpc<View>('mafia_state', { p_token: token }),
   act: (token: string, target: number | null, phase: Phase, round: number) =>
     rpc<View>('mafia_act', { p_token: token, p_target: target, p_phase: phase, p_round: round }),

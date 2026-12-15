@@ -288,9 +288,9 @@ a { color: inherit; text-decoration: none; }
 @media (min-width: 620px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (min-width: 1200px) {
-  .grid { max-width: 1280px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .grid > .card:nth-child(4n + 1):nth-last-child(2) { grid-column: 2; }
+@media (min-width: 900px) {
+  .grid { max-width: 1040px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid > .card:nth-child(3n + 1):last-child { grid-column: 2; }
 }
 .card {
   background: var(--bg-card);
@@ -412,7 +412,7 @@ a { color: inherit; text-decoration: none; }
   padding-left: max(20px, env(safe-area-inset-left));
   padding-right: max(20px, env(safe-area-inset-right));
 }
-@media (min-width: 1200px) { .party { max-width: 1280px; } }
+@media (min-width: 900px) { .party { max-width: 1040px; } }
 .party + .grid { padding-top: 16px; }
 .party-card {
   --accent: #f0525f;
@@ -449,7 +449,7 @@ a { color: inherit; text-decoration: none; }
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent) inset;
 }
 .party-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.party-kicker { font-size: .7rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.party-kicker { font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
 .party-text strong {
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   font-size: 1.7rem;
@@ -478,6 +478,10 @@ a { color: inherit; text-decoration: none; }
   .party-icon { width: 52px; height: 52px; border-radius: 15px; }
   .party-text strong { font-size: 1.45rem; }
   .party-cta { width: 100%; justify-content: center; }
+}
+@media (min-width: 900px) {
+  .party-card { justify-content: space-between; }
+  .party-text { flex: 0 1 52ch; }
 }
 .hub-foot { text-align: center; color: var(--muted); padding: 30px; font-size: .9rem; }
 

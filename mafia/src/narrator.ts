@@ -110,12 +110,18 @@ const clipUrl = (clip: Clip) => `/mafia/voice/${clip}.m4a`;
 let player: HTMLAudioElement | null = null;
 let queue: Clip[] = [];
 let unlocked = false;
+let generation = 0;
+let gapTimer: ReturnType<typeof setTimeout> | undefined;
 
 function audio(): HTMLAudioElement {
   if (!player) {
     player = new Audio();
     player.preload = 'auto';
-    player.addEventListener('ended', () => { setTimeout(playNext, 220); });
+    player.addEventListener('ended', () => {
+      const gen = generation;
+      clearTimeout(gapTimer);
+      gapTimer = setTimeout(() => { if (gen === generation) playNext(); }, 220);
+    });
     player.addEventListener('error', () => playNext());
   }
   return player;
@@ -127,7 +133,8 @@ function playNext(): void {
   const el = audio();
   el.muted = false;
   el.src = clipUrl(next);
-  el.play()?.catch?.(() => { queue = []; });
+  const gen = generation;
+  el.play()?.catch?.(() => { if (gen === generation) queue = []; });
 }
 
 /**
@@ -153,6 +160,8 @@ export function preloadVoice(): void {
 }
 
 export function stopVoice(): void {
+  generation++;
+  clearTimeout(gapTimer);
   queue = [];
   if (player) { player.pause(); player.removeAttribute('src'); }
 }

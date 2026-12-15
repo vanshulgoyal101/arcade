@@ -33,6 +33,9 @@ async function fails(sql: string, params: unknown[], message: string): Promise<v
   await database.exec('rollback to savepoint attempt');
 }
 
+const setCaller = (address: string) =>
+  database.query("select set_config('request.headers', $1, false)", [JSON.stringify({ 'x-forwarded-for': address })]);
+
 const state = (token: string) => call<View>('mafia_state($1)', [token]);
 const act = (token: string, target: number | null) => call<View>('mafia_act($1, $2)', [token, target]);
 const host = (token: string, command: string, arg: object = {}) =>
@@ -70,7 +73,7 @@ afterAll(async () => { await database.close(); });
 
 describe('mafia database', () => {
   it('keeps the tables and internal helpers out of reach of the public API', async () => {
-    for (const table of ['mafia_rooms', 'mafia_players', 'mafia_actions', 'mafia_log']) {
+    for (const table of ['mafia_rooms', 'mafia_players', 'mafia_actions', 'mafia_log', 'mafia_throttle']) {
       await fails(`* from public.${table}`, [], 'permission denied');
     }
     await fails('mafia_view(gen_random_uuid())', [], 'permission denied');
@@ -86,8 +89,38 @@ describe('mafia database', () => {
     expect(view.players.map((p) => p.name)).toEqual(['bRiya/b the grea', 'Sam']);
     await fails('mafia_join($1, $2)', [created.code, 'SAM'], 'name_taken');
     await fails('mafia_join($1, $2)', [created.code, '   '], 'name_required');
-    await fails('mafia_join($1, $2)', ['ZZZZZ', 'Kai'], 'room_not_found');
+    expect(await call('mafia_join($1, $2)', ['ZZZZZ', 'Kai'])).toEqual({ error: 'room_not_found' });
     await fails('mafia_state(gen_random_uuid())', [], 'not_in_room');
+  });
+
+  it('strips invisible characters before checking names', async () => {
+    const created = await call<{ code: string; token: string }>('mafia_create($1, false)', ['A\u200Blex']);
+    expect((await state(created.token)).me.name).toBe('Alex');
+    await fails('mafia_join($1, $2)', [created.code, 'Alex'], 'name_taken');
+  });
+
+  it('rate limits room creation and wrong-code probing per caller', async () => {
+    await setCaller('198.51.100.10');
+    for (let i = 0; i < 12; i++) await call('mafia_create($1, false)', [`Host ${i}`]);
+    await fails('mafia_create($1, false)', ['One too many'], 'busy');
+
+    await setCaller('198.51.100.11');
+    for (let i = 0; i < 20; i++) {
+      expect(await call('mafia_join($1, $2)', ['ZZZZZ', `Guest ${i}`])).toEqual({ error: 'room_not_found' });
+    }
+    await fails('mafia_join($1, $2)', ['ZZZZZ', 'One too many'], 'slow_down');
+  });
+
+  it('keeps a kicked caller out without blocking the host connection', async () => {
+    await setCaller('198.51.100.20');
+    const created = await call<{ code: string; token: string }>('mafia_create($1, false)', ['Host']);
+    await setCaller('198.51.100.21');
+    const guest = await call<{ token: string }>('mafia_join($1, $2)', [created.code, 'Guest']);
+    await setCaller('198.51.100.20');
+    await host(created.token, 'kick', { seat: 2 });
+    await fails('mafia_state($1)', [guest.token], 'not_in_room');
+    await setCaller('198.51.100.21');
+    await fails('mafia_join($1, $2)', [created.code, 'Guest again'], 'removed');
   });
 
   it('caps rooms at twelve players and requires four to start', async () => {
@@ -101,7 +134,7 @@ describe('mafia database', () => {
     const game = await room(['Asha', 'Ben', 'Cy', 'Dev', 'Esha']);
     await fails('mafia_host($1, $2)', [game.tokens[1], 'start'], 'host_only');
     const tuned = await host(game.tokens[0], 'settings', { day: 9999, night: 1, vote: 45, reveal: false });
-    expect(tuned.settings).toEqual({ day: 600, night: 20, vote: 45, reveal: false });
+    expect(tuned.settings).toEqual({ day: 600, night: 20, vote: 45, reveal: false, mafia: 0 });
     const kicked = await host(game.tokens[0], 'kick', { seat: 5 });
     expect(kicked.players).toHaveLength(4);
     await fails('mafia_state($1)', [game.tokens[4]], 'not_in_room');
@@ -119,6 +152,25 @@ describe('mafia database', () => {
       expect(JSON.stringify(view)).not.toMatch(/token/);
     }
     await fails('mafia_join($1, $2)', [game.code, 'Late'], 'game_started');
+  });
+
+  it('lets the host choose more Mafia but never past a third of the table', async () => {
+    const mafiaIn = async (names: string[], mafia: number) => {
+      const game = await room(names);
+      const tuned = await host(game.tokens[0], 'settings', { mafia });
+      expect(tuned.settings.mafia).toBe(Math.min(4, Math.max(0, mafia)));
+      await host(game.tokens[0], 'start');
+      const views = await Promise.all(game.tokens.map(state));
+      return views.filter((v) => v.me.role === 'mafia').length;
+    };
+    const table = (n: number) => Array.from({ length: n }, (_, i) => `P${i + 1}`);
+    expect(await mafiaIn(table(4), 3)).toBe(1);
+    expect(await mafiaIn(table(5), 2)).toBe(2);
+    expect(await mafiaIn(table(6), 4)).toBe(2);
+    expect(await mafiaIn(table(7), 3)).toBe(3);
+    expect(await mafiaIn(table(8), 1)).toBe(1);
+    expect(await mafiaIn(table(12), 9)).toBe(4);
+    expect(await mafiaIn(table(12), 0)).toBe(3);
   });
 
   it('shows mafia their partners and nobody else', async () => {
@@ -346,5 +398,19 @@ describe('mafia database', () => {
     await database.exec('set role anon');
     await call('mafia_create($1, false)', ['Next']);
     await fails('mafia_state($1)', [game.tokens[1]], 'not_in_room');
+  });
+
+  it('removes abandoned lobbies after one hour but keeps active games', async () => {
+    const lobby = await room(['Lobby host', 'Lobby guest']);
+    const active = await started(['Asha', 'Ben', 'Cy', 'Dev', 'Esha']);
+    await database.exec('reset role');
+    await database.query(
+      "update public.mafia_rooms set updated_at = now() - interval '2 hours' where code in ($1, $2)",
+      [lobby.code, active.code],
+    );
+    await database.exec('set role anon');
+    await call('mafia_create($1, false)', ['Next']);
+    await fails('mafia_state($1)', [lobby.tokens[1]], 'not_in_room');
+    expect((await state(active.tokens[1])).phase).toBe('night');
   });
 });

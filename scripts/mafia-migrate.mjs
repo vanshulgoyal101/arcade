@@ -11,7 +11,7 @@ import { createTestDatabase } from './db-test.mjs';
 
 const project = 'tmngedsmgcgbkbkmsnsw';
 const migrationFile = new URL('../supabase/migrations/20261214_mafia.sql', import.meta.url);
-const TABLES = ['mafia_rooms', 'mafia_players', 'mafia_actions', 'mafia_log'];
+const TABLES = ['mafia_rooms', 'mafia_players', 'mafia_actions', 'mafia_log', 'mafia_throttle'];
 
 export const PRIVACY_CHECK = `select
   (select bool_or(has_table_privilege(role_name, 'public.' || table_name, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
@@ -20,10 +20,11 @@ export const PRIVACY_CHECK = `select
   (select bool_and(relrowsecurity) from pg_class where oid = any(array[${TABLES.map((t) => `'public.${t}'::regclass`).join(',')}])) rls_enabled,
   has_function_privilege('anon', 'public.mafia_view(uuid)', 'execute') view_exposed,
   has_function_privilege('anon', 'public.mafia_step(uuid)', 'execute') step_exposed,
+  has_function_privilege('anon', 'public.mafia_caller()', 'execute') caller_exposed,
   has_function_privilege('anon', 'public.mafia_state(uuid)', 'execute') state_callable`;
 
 function assertPrivate(row) {
-  if (row.table_access || !row.rls_enabled || row.view_exposed || row.step_exposed || !row.state_callable) {
+  if (row.table_access || !row.rls_enabled || row.view_exposed || row.step_exposed || row.caller_exposed || !row.state_callable) {
     throw new Error(`Mafia privilege checks failed: ${JSON.stringify(row)}`);
   }
 }

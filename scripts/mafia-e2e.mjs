@@ -130,7 +130,10 @@ const cls = await guests[0].evaluate(() => new Promise((r) => {
 console.log('guest CLS', cls.toFixed(4));
 console.log('errors', errors.length ? errors : 'none');
 const shifted = [];
-for (let i = 0; i < pages.length; i++) if ((await pages[i].evaluate(() => window.__shifts)).length) shifted.push(names[i]);
+for (let i = 0; i < pages.length; i++) {
+  const shifts = await pages[i].evaluate(() => window.__shifts);
+  if (shifts.length) shifted.push({ name: names[i], shifts });
+}
 await browser.close();
 server?.close();
 if (errors.length || shifted.length || cls > 0.01) {

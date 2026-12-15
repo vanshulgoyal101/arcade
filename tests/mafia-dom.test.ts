@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   leave: vi.fn(),
 }));
 
+const narrator = vi.hoisted(() => ({ stopVoice: vi.fn() }));
+
 vi.mock('../mafia/src/api', () => ({
   api,
   live: vi.fn(async () => ({ ping() {}, close() {}, connected: false })),
@@ -18,6 +20,11 @@ vi.mock('../mafia/src/api', () => ({
     code: string;
     constructor(code: string, message = code) { super(message); this.code = code; }
   },
+}));
+
+vi.mock('../mafia/src/narrator', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../mafia/src/narrator')>(),
+  stopVoice: narrator.stopVoice,
 }));
 
 const TOK = '11111111-2222-3333-4444-555555555555';
@@ -65,6 +72,7 @@ describe('mafia/dom', () => {
 
   beforeEach(() => {
     for (const fn of Object.values(api)) fn.mockReset();
+    narrator.stopVoice.mockReset();
     globalThis.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia;
     history.replaceState(null, '', '/mafia/');
   });
@@ -124,6 +132,32 @@ describe('mafia/dom', () => {
     click(start);
     await flush();
     expect(api.host).toHaveBeenCalledWith(TOK, 'start');
+  });
+
+  it('lets the host pick how many Mafia, limited by the table size', async () => {
+    const tuned = makeView({ version: 2, settings: { day: 180, night: 45, vote: 60, reveal: true, mafia: 2 } });
+    api.host.mockResolvedValue(tuned);
+    const app = await rejoin(makeView());
+    await flush();
+    const seg = [...app.querySelectorAll<HTMLButtonElement>('[data-action="mafia"]')];
+    expect(seg.map((b) => b.textContent)).toEqual(['Auto', '1', '2', '3', '4']);
+    expect(seg.map((b) => b.disabled)).toEqual([false, false, false, true, true]);
+    expect(seg[0].getAttribute('aria-pressed')).toBe('true');
+    expect(app.querySelector('.setup')?.textContent).toMatch(/1 Mafia.*2 Villagers/);
+    click(seg[2]);
+    await flush();
+    expect(api.host).toHaveBeenCalledWith(TOK, 'settings', { mafia: 2 });
+    expect(app.querySelector('[data-action="mafia"][data-value="2"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(app.querySelector('.setup')?.textContent).toMatch(/2 Mafia.*1 Villager\b/);
+  });
+
+  it('works out a fair Mafia count for every table size', async () => {
+    const { mafiaCount, mafiaCap } = await import('../mafia/src/main.ts');
+    expect([4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => mafiaCount(n))).toEqual([1, 1, 1, 2, 2, 2, 3, 3, 3]);
+    expect([4, 5, 6, 7, 8, 9, 10, 11, 12].map(mafiaCap)).toEqual([1, 2, 2, 3, 3, 3, 4, 4, 4]);
+    for (let n = 4; n <= 12; n++) {
+      for (let pick = 1; pick <= 4; pick++) expect(mafiaCount(n, pick) * 2).toBeLessThan(n);
+    }
   });
 
   it('blocks starting with too few players and hides host controls from guests', async () => {
@@ -257,6 +291,25 @@ describe('mafia/dom', () => {
     expect(api.host).toHaveBeenCalledWith(TOK, 'transfer', { seat: 3 });
     expect(app.querySelector('[data-action="offer-host"], [data-action="kick"], [data-action="start"]')).toBeNull();
     expect(app.querySelector('#toast')?.textContent).toMatch(/Chen is now the host/);
+  });
+
+  it('stops narration and clears an unfinished host transfer when leaving', async () => {
+    api.leave.mockResolvedValue(undefined);
+    const app = await rejoin(makeView());
+    await flush();
+    click(app.querySelector('[data-action="offer-host"][data-seat="3"]')!);
+    expect(app.querySelector('[data-action="transfer"][data-seat="3"]')).not.toBeNull();
+    click(app.querySelector('[data-action="leave"]')!);
+    await flush();
+    expect(narrator.stopVoice).toHaveBeenCalledOnce();
+    expect(app.querySelector('#entry')).not.toBeNull();
+
+    api.create.mockResolvedValue({ code: 'FGHJK', token: TOK });
+    api.state.mockResolvedValue(makeView({ code: 'FGHJK' }));
+    app.querySelector<HTMLInputElement>('#name')!.value = 'Asha';
+    app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(app.querySelector('[data-action="transfer"]')).toBeNull();
   });
 
   it('keeps a moderator from handing over the room mid-game', async () => {

@@ -18,7 +18,7 @@ create table if not exists public.mafia_rooms (
   round integer not null default 0,
   deadline timestamptz,
   moderated boolean not null default false,
-  settings jsonb not null default '{"day": 180, "night": 45, "vote": 60, "reveal": true}',
+  settings jsonb not null default '{"day": 180, "night": 45, "vote": 60, "reveal": true, "mafia": 0}',
   winner text check (winner in ('town', 'mafia')),
   version integer not null default 0,
   created_at timestamptz not null default now(),
@@ -57,6 +57,18 @@ create table if not exists public.mafia_log (
   created_at timestamptz not null default now()
 );
 
+-- Abuse throttle: hashed caller addresses with a short life (never raw IPs).
+create table if not exists public.mafia_throttle (
+  caller text not null,
+  kind text not null check (kind in ('create', 'miss')),
+  at timestamptz not null default now()
+);
+create index if not exists mafia_throttle_lookup on public.mafia_throttle (caller, kind, at);
+alter table public.mafia_players add column if not exists caller text;
+alter table public.mafia_rooms add column if not exists banned text[] not null default '{}';
+
+alter table public.mafia_rooms alter column settings set default '{"day": 180, "night": 45, "vote": 60, "reveal": true, "mafia": 0}';
+
 create index if not exists mafia_rooms_updated on public.mafia_rooms (updated_at);
 create index if not exists mafia_rooms_created on public.mafia_rooms (created_at);
 create index if not exists mafia_log_room on public.mafia_log (room, id);
@@ -65,7 +77,8 @@ alter table public.mafia_rooms enable row level security;
 alter table public.mafia_players enable row level security;
 alter table public.mafia_actions enable row level security;
 alter table public.mafia_log enable row level security;
-revoke all on public.mafia_rooms, public.mafia_players, public.mafia_actions, public.mafia_log
+alter table public.mafia_throttle enable row level security;
+revoke all on public.mafia_rooms, public.mafia_players, public.mafia_actions, public.mafia_log, public.mafia_throttle
   from public, anon, authenticated;
 
 create or replace function public.mafia_clean_name(p_name text)
@@ -75,7 +88,10 @@ immutable
 set search_path = public
 as $$
 declare
-  cleaned text := btrim(regexp_replace(regexp_replace(coalesce(p_name, ''), '[[:cntrl:]<>]', '', 'g'), '\s+', ' ', 'g'));
+  -- Control and invisible format characters (zero-width, bidi, BOM) would let
+  -- two different names look identical.
+  cleaned text := btrim(regexp_replace(regexp_replace(coalesce(p_name, ''),
+    '[[:cntrl:]<>\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]', '', 'g'), '\s+', ' ', 'g'));
 begin
   cleaned := left(cleaned, 16);
   if char_length(btrim(cleaned)) < 1 then
@@ -255,6 +271,29 @@ begin
 end;
 $$;
 
+-- A salted hash of the requesting address as forwarded by the API gateway, or
+-- null when there is none (direct database sessions and tests).
+create or replace function public.mafia_caller()
+returns text
+language plpgsql
+stable
+set search_path = public
+as $$
+declare
+  headers jsonb;
+  address text;
+begin
+  begin
+    headers := nullif(current_setting('request.headers', true), '')::jsonb;
+  exception when others then
+    return null;
+  end;
+  address := btrim(coalesce(headers->>'cf-connecting-ip', split_part(headers->>'x-forwarded-for', ',', 1), ''));
+  if address = '' then return null; end if;
+  return md5('mafia:' || address);
+end;
+$$;
+
 create or replace function public.mafia_create(p_name text, p_moderated boolean default false)
 returns jsonb
 language plpgsql
@@ -266,9 +305,20 @@ declare
   new_code text;
   room_id uuid;
   host_token uuid;
+  who text := public.mafia_caller();
 begin
-  delete from public.mafia_rooms where updated_at < now() - interval '12 hours';
-  if (select count(*) from public.mafia_rooms where created_at > now() - interval '1 hour') >= 120 then
+  -- Rooms nobody touched for 12 hours go, as do lobbies abandoned for an hour.
+  delete from public.mafia_rooms where updated_at < now() - interval '12 hours'
+    or (phase = 'lobby' and updated_at < now() - interval '1 hour');
+  delete from public.mafia_throttle where at < now() - interval '1 hour';
+  if who is not null then
+    perform pg_advisory_xact_lock(hashtext('mafia-create:' || who));
+    if (select count(*) from public.mafia_throttle where caller = who and kind = 'create') >= 12 then
+      raise exception 'busy' using errcode = '53400';
+    end if;
+    insert into public.mafia_throttle (caller, kind) values (who, 'create');
+  end if;
+  if (select count(*) from public.mafia_rooms where created_at > now() - interval '1 hour') >= 2000 then
     raise exception 'busy' using errcode = '53400';
   end if;
   for attempt in 1..20 loop
@@ -287,8 +337,8 @@ begin
   if room_id is null then
     raise exception 'busy' using errcode = '53400';
   end if;
-  insert into public.mafia_players (room, seat, name, is_host)
-    values (room_id, 1, clean, true) returning token into host_token;
+  insert into public.mafia_players (room, seat, name, is_host, caller)
+    values (room_id, 1, clean, true, who) returning token into host_token;
   return jsonb_build_object('code', new_code, 'token', host_token);
 end;
 $$;
@@ -303,10 +353,34 @@ declare
   clean text := public.mafia_clean_name(p_name);
   r public.mafia_rooms%rowtype;
   new_token uuid;
+  who text := public.mafia_caller();
 begin
+  -- Codes are short enough to read aloud, so wrong guesses are rationed per caller.
+  if who is not null then
+    perform pg_advisory_xact_lock(hashtext('mafia-join:' || who));
+    delete from public.mafia_throttle where caller = who and at < now() - interval '1 hour';
+    if (
+      select count(*) from public.mafia_throttle
+      where caller = who and kind = 'miss' and at > now() - interval '15 minutes'
+    ) >= 20 then
+      raise exception 'slow_down' using errcode = '53400';
+    end if;
+  end if;
+  -- A guessed code cannot revive a room whose normal retention window passed.
+  delete from public.mafia_rooms
+    where code = upper(btrim(coalesce(p_code, '')))
+      and (updated_at < now() - interval '12 hours'
+        or (phase = 'lobby' and updated_at < now() - interval '1 hour'));
   select * into r from public.mafia_rooms where code = upper(btrim(coalesce(p_code, ''))) for update;
   if not found then
-    raise exception 'room_not_found' using errcode = 'P0002';
+    if who is not null then
+      insert into public.mafia_throttle (caller, kind) values (who, 'miss');
+    end if;
+    -- The miss is recorded even though the error rolls the statement back.
+    return jsonb_build_object('error', 'room_not_found');
+  end if;
+  if who is not null and who = any (r.banned) then
+    raise exception 'removed' using errcode = '42501';
   end if;
   if r.phase <> 'lobby' then
     raise exception 'game_started' using errcode = '55000';
@@ -317,8 +391,8 @@ begin
   if exists (select 1 from public.mafia_players where room = r.id and lower(name) = lower(clean)) then
     raise exception 'name_taken' using errcode = '23505';
   end if;
-  insert into public.mafia_players (room, seat, name)
-    values (r.id, (select coalesce(max(seat), 0) + 1 from public.mafia_players where room = r.id), clean)
+  insert into public.mafia_players (room, seat, name, caller)
+    values (r.id, (select coalesce(max(seat), 0) + 1 from public.mafia_players where room = r.id), clean, who)
     returning token into new_token;
   update public.mafia_rooms set version = version + 1, updated_at = now() where id = r.id;
   return jsonb_build_object('code', r.code, 'token', new_token);
@@ -383,16 +457,27 @@ begin
       'day', least(600, greatest(30, coalesce((p_arg->>'day')::integer, (settings->>'day')::integer))),
       'night', least(120, greatest(20, coalesce((p_arg->>'night')::integer, (settings->>'night')::integer))),
       'vote', least(180, greatest(20, coalesce((p_arg->>'vote')::integer, (settings->>'vote')::integer))),
-      'reveal', coalesce((p_arg->>'reveal')::boolean, (settings->>'reveal')::boolean)
+      'reveal', coalesce((p_arg->>'reveal')::boolean, (settings->>'reveal')::boolean),
+      -- 0 means automatic; otherwise the host's pick, clamped again at start.
+      'mafia', least(4, greatest(0, coalesce((p_arg->>'mafia')::integer, (settings->>'mafia')::integer, 0)))
     ) where id = r.id;
   elsif p_command = 'kick' then
     if r.phase <> 'lobby' then raise exception 'game_started' using errcode = '55000'; end if;
+    -- A removed player cannot simply rejoin from the same connection.
+    update public.mafia_rooms set banned = array_append(banned, p.caller)
+      from public.mafia_players p
+      where mafia_rooms.id = r.id and p.room = r.id and p.seat = (p_arg->>'seat')::integer and not p.is_host
+        and p.caller is not null and p.caller is distinct from me.caller and not (p.caller = any (mafia_rooms.banned));
     delete from public.mafia_players where room = r.id and seat = (p_arg->>'seat')::integer and not is_host;
   elsif p_command = 'start' then
     if r.phase <> 'lobby' then raise exception 'game_started' using errcode = '55000'; end if;
     select count(*) into players from public.mafia_players where room = r.id and not (is_host and r.moderated);
     if players < 4 then raise exception 'need_players' using errcode = '22023'; end if;
-    mafia_count := case when players >= 10 then 3 when players >= 7 then 2 else 1 end;
+    -- At most a third of the table, and always fewer than the town, so the
+    -- game can never open at parity.
+    mafia_count := least(
+      coalesce(nullif((r.settings->>'mafia')::integer, 0), case when players >= 10 then 3 when players >= 7 then 2 else 1 end),
+      4, ceil(players / 3.0)::integer, (players - 1) / 2);
     update public.mafia_players set role = 'moderator', alive = true where room = r.id and is_host and r.moderated;
     with shuffled as (
       select seat, row_number() over (order by random()) n
@@ -571,7 +656,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.mafia_clean_name(text), public.mafia_step(uuid), public.mafia_view(uuid)
+revoke execute on function public.mafia_clean_name(text), public.mafia_caller(), public.mafia_step(uuid), public.mafia_view(uuid)
   from public, anon, authenticated;
 revoke execute on function public.mafia_create(text, boolean), public.mafia_join(text, text),
   public.mafia_state(uuid), public.mafia_host(uuid, text, jsonb), public.mafia_act(uuid, integer, text, integer),
