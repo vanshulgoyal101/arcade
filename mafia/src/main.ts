@@ -129,8 +129,20 @@ const roleName = (role: Role | string | null) => (role && role in ROLE_INFO ? RO
 const roleTag = (role: Role | string | null) =>
   role ? `<span class="role-tag r-${esc(role)}">${ROLE_ICON[role as Role]?.(13) ?? ''}${esc(roleName(role))}</span>` : '';
 
-/** Most Mafia a table can take: a third of the players, and always fewer than the town. Mirrors mafia_host 'start'. */
-export const mafiaCap = (count: number) => Math.max(1, Math.min(4, Math.ceil(count / 3), Math.floor((count - 1) / 2)));
+/** The other Mafia, as only a Mafia player's view carries their roles. */
+const partnersOf = (v: View) => (v.me.role === 'mafia' ? v.players.filter((p) => p.role === 'mafia' && p.seat !== v.me.seat) : []);
+const partnerLine = (v: View, cls: string) => {
+  if (v.me.role !== 'mafia') return '';
+  const partners = partnersOf(v);
+  if (!partners.length) return `<p class="${cls}">You are the only Mafia. Work alone.</p>`;
+  const names = partners.map((p) => `<strong>${esc(p.name)}</strong>${p.alive ? '' : ' <em>(out)</em>'}`).join(', ');
+  return `<p class="${cls}">Your partner${partners.length > 1 ? 's' : ''}: ${names}</p>`;
+};
+
+/** One Mafia per three players, so the town still leads after the first kill. Mirrors mafia_host 'start'. */
+export const mafiaCap = (count: number) => Math.max(1, Math.min(4, Math.floor(count / 3)));
+/** Players needed before the host can pick n Mafia. */
+export const playersFor = (n: number) => Math.max(MIN_PLAYERS, n * 3);
 export const autoMafia = (count: number) => (count >= 10 ? 3 : count >= 7 ? 2 : 1);
 export const mafiaCount = (count: number, pick = 0) => Math.min(pick || autoMafia(count), mafiaCap(count));
 
@@ -290,14 +302,13 @@ function showRole(): void {
   if (!role) return;
   shownRole = false;
   const info = ROLE_INFO[role];
-  const partners = role === 'mafia' ? view!.players.filter((p) => p.role === 'mafia' && p.seat !== view!.me.seat) : [];
   revealEl.innerHTML = `
     <div class="reveal-card r-${role}" role="dialog" aria-modal="true" aria-labelledby="reveal-title">
       <p class="eyebrow">Your secret role</p>
       <div class="reveal-icon">${ROLE_ICON[role](44)}</div>
       <h2 id="reveal-title">${info.name}</h2>
       <p>${info.blurb}</p>
-      ${partners.length ? `<p class="partners">Your partner${partners.length > 1 ? 's' : ''}: <strong>${partners.map((p) => esc(p.name)).join(', ')}</strong></p>` : ''}
+      ${partnerLine(view!, 'partners')}
       <p class="hint">${role === 'moderator' ? 'Players see only their own role.' : 'Keep it to yourself.'}</p>
       <button type="button" class="btn primary" id="reveal-ok">Got it</button>
     </div>`;
@@ -370,6 +381,10 @@ function lobbyHtml(v: View): string {
   const dayOptions = [60, 120, 180, 300];
   const pick = s.mafia ?? 0;
   const cap = mafiaCap(Math.max(players.length, MIN_PLAYERS));
+  const next = cap < 4 ? ` ${cap + 1} Mafia needs ${playersFor(cap + 1)}.` : '';
+  const mafiaHint = players.length < MIN_PLAYERS
+    ? `${cap} Mafia to start.${next}`
+    : `${cap === 1 ? '1 Mafia' : `Up to ${cap} Mafia`} with ${players.length} players.${next}`;
   return `
     <section class="lobby layout">
       <div class="main-col">
@@ -415,8 +430,9 @@ function lobbyHtml(v: View): string {
             <span class="label">Mafia</span>
             <div class="seg seg-5" role="group" aria-label="Number of Mafia">
               <button type="button" data-action="mafia" data-value="0" aria-pressed="${pick === 0}" ${isHost ? '' : 'disabled'}>Auto</button>
-              ${[1, 2, 3, 4].map((n) => `<button type="button" data-action="mafia" data-value="${n}" aria-pressed="${pick !== 0 && Math.min(pick, cap) === n}" ${isHost && n <= cap ? '' : 'disabled'}${n > cap ? ` class="na" title="Needs ${Math.max(3 * n - 2, 2 * n + 1)}+ players"` : ''}>${n}</button>`).join('')}
+              ${[1, 2, 3, 4].map((n) => `<button type="button" data-action="mafia" data-value="${n}" aria-pressed="${pick !== 0 && Math.min(pick, cap) === n}" ${isHost && n <= cap ? '' : 'disabled'}${n > cap ? ` class="na" title="Needs ${playersFor(n)}+ players"` : ''}>${n}</button>`).join('')}
             </div>
+            <p class="mafia-hint">${mafiaHint}</p>
           </div>
           <label class="toggle">
             <input type="checkbox" data-action="reveal" ${s.reveal ? 'checked' : ''} ${isHost ? '' : 'disabled'} />
@@ -443,10 +459,12 @@ function pickGrid(v: View, options: Player[], selected: number | null, opts: { a
       const marks = opts.marks?.get(p.seat) ?? [];
       const count = opts.counts?.get(p.seat) ?? 0;
       const self = opts.lockSelf && p.seat === v.me.seat;
-      return `<button type="button" class="pick${selected === p.seat ? ' sel' : ''}${self ? ' self' : ''}" data-action="${opts.action}" data-seat="${p.seat}"
+      const ally = v.me.role === 'mafia' && p.role === 'mafia' && p.seat !== v.me.seat;
+      return `<button type="button" class="pick${selected === p.seat ? ' sel' : ''}${self ? ' self' : ''}${ally ? ' ally' : ''}" data-action="${opts.action}" data-seat="${p.seat}"
         aria-pressed="${selected === p.seat}" ${opts.disabled || self ? 'disabled' : ''}>
         ${avatar(p, ' lg')}
         <span class="pick-name">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
+        ${ally ? `<span class="ally-tag">${ROLE_ICON.mafia(11)}Partner</span>` : ''}
         ${opts.counts ? `<span class="tally" aria-label="${count} vote${count === 1 ? '' : 's'}">${count || ''}</span>` : ''}
         ${marks.length ? `<span class="marks">${marks.map((m) => esc(m)).join(', ')}</span>` : ''}
       </button>`;
@@ -483,7 +501,7 @@ function nightPanel(v: View): string {
       if (a.kind !== 'kill' || a.target === null || a.actor === me.seat) continue;
       marks.set(a.target, [...(marks.get(a.target) ?? []), playerName(a.actor)]);
     }
-    const partners = v.players.filter((p) => p.role === 'mafia' && p.seat !== me.seat && p.alive);
+    const partners = partnersOf(v).filter((p) => p.alive);
     return `<div class="panel"><h3>${ICON.target(18)} Choose your target</h3>
       <p class="muted">${partners.length ? `Agree with ${partners.map((p) => esc(p.name)).join(' and ')}. A tie is settled at random.` : 'Pick someone to eliminate tonight.'}</p>
       ${pickGrid(v, alive.filter((p) => p.role !== 'mafia'), mine, { action: 'act', marks })}
@@ -578,7 +596,6 @@ function roleCard(v: View): string {
       <p class="muted small">Read the script aloud. You can move night and vote on early.</p>
       ${v.phase === 'night' ? '<button type="button" class="btn wide" data-action="advance">End the night now</button>' : ''}</div>`;
   }
-  const partners = role === 'mafia' ? v.players.filter((p) => p.role === 'mafia' && p.seat !== v.me.seat) : [];
   const roleShown = shownRole || v.phase === 'over';
   return `<div class="card role-card r-${role}${roleShown ? ' open' : ''}">
     <button type="button" class="role-toggle" data-action="toggle-role" aria-expanded="${roleShown}">
@@ -586,7 +603,7 @@ function roleCard(v: View): string {
         <span><span class="eyebrow">Your role</span><strong>${roleShown ? ROLE_INFO[role].name : 'Tap to reveal'}</strong></span></span>
     </button>
     ${roleShown ? `<p class="muted small">${ROLE_INFO[role].blurb}</p>
-      ${partners.length ? `<p class="small">Partners: <strong>${partners.map((p) => esc(p.name)).join(', ')}</strong></p>` : ''}` : ''}
+      ${partnerLine(v, 'small partners')}` : ''}
     ${!v.me.alive && v.phase !== 'over' ? '<p class="out-note">You are out of the game.</p>' : ''}
   </div>`;
 }

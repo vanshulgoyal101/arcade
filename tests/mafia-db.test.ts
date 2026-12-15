@@ -165,9 +165,10 @@ describe('mafia database', () => {
     };
     const table = (n: number) => Array.from({ length: n }, (_, i) => `P${i + 1}`);
     expect(await mafiaIn(table(4), 3)).toBe(1);
-    expect(await mafiaIn(table(5), 2)).toBe(2);
+    expect(await mafiaIn(table(5), 2)).toBe(1);
     expect(await mafiaIn(table(6), 4)).toBe(2);
-    expect(await mafiaIn(table(7), 3)).toBe(3);
+    expect(await mafiaIn(table(7), 3)).toBe(2);
+    expect(await mafiaIn(table(9), 4)).toBe(3);
     expect(await mafiaIn(table(8), 1)).toBe(1);
     expect(await mafiaIn(table(12), 9)).toBe(4);
     expect(await mafiaIn(table(12), 0)).toBe(3);

@@ -135,28 +135,45 @@ describe('mafia/dom', () => {
   });
 
   it('lets the host pick how many Mafia, limited by the table size', async () => {
-    const tuned = makeView({ version: 2, settings: { day: 180, night: 45, vote: 60, reveal: true, mafia: 2 } });
+    const six = [...NAMES.map((_, i) => player(i + 1)), { ...player(6), name: 'Farah' }];
+    const tuned = makeView({ version: 2, players: six, settings: { day: 180, night: 45, vote: 60, reveal: true, mafia: 2 } });
     api.host.mockResolvedValue(tuned);
-    const app = await rejoin(makeView());
+    const app = await rejoin(makeView({ players: six }));
     await flush();
     const seg = [...app.querySelectorAll<HTMLButtonElement>('[data-action="mafia"]')];
     expect(seg.map((b) => b.textContent)).toEqual(['Auto', '1', '2', '3', '4']);
     expect(seg.map((b) => b.disabled)).toEqual([false, false, false, true, true]);
+    expect(seg[3].title).toBe('Needs 9+ players');
     expect(seg[0].getAttribute('aria-pressed')).toBe('true');
-    expect(app.querySelector('.setup')?.textContent).toMatch(/1 Mafia.*2 Villagers/);
+    expect(app.querySelector('.mafia-hint')?.textContent).toBe('Up to 2 Mafia with 6 players. 3 Mafia needs 9.');
+    expect(app.querySelector('.setup')?.textContent).toMatch(/1 Mafia.*3 Villagers/);
     click(seg[2]);
     await flush();
     expect(api.host).toHaveBeenCalledWith(TOK, 'settings', { mafia: 2 });
     expect(app.querySelector('[data-action="mafia"][data-value="2"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(app.querySelector('.setup')?.textContent).toMatch(/2 Mafia.*1 Villager\b/);
+    expect(app.querySelector('.setup')?.textContent).toMatch(/2 Mafia.*2 Villagers/);
+  });
+
+  it('allows only one Mafia below six players', async () => {
+    const app = await rejoin(makeView());
+    await flush();
+    const seg = [...app.querySelectorAll<HTMLButtonElement>('[data-action="mafia"]')];
+    expect(seg.map((b) => b.disabled)).toEqual([false, false, true, true, true]);
+    expect(app.querySelector('.mafia-hint')?.textContent).toBe('1 Mafia with 5 players. 2 Mafia needs 6.');
   });
 
   it('works out a fair Mafia count for every table size', async () => {
-    const { mafiaCount, mafiaCap } = await import('../mafia/src/main.ts');
+    const { mafiaCount, mafiaCap, playersFor } = await import('../mafia/src/main.ts');
     expect([4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => mafiaCount(n))).toEqual([1, 1, 1, 2, 2, 2, 3, 3, 3]);
-    expect([4, 5, 6, 7, 8, 9, 10, 11, 12].map(mafiaCap)).toEqual([1, 2, 2, 3, 3, 3, 4, 4, 4]);
+    expect([4, 5, 6, 7, 8, 9, 10, 11, 12].map(mafiaCap)).toEqual([1, 1, 2, 2, 2, 3, 3, 3, 4]);
+    expect([1, 2, 3, 4].map(playersFor)).toEqual([4, 6, 9, 12]);
     for (let n = 4; n <= 12; n++) {
-      for (let pick = 1; pick <= 4; pick++) expect(mafiaCount(n, pick) * 2).toBeLessThan(n);
+      for (let pick = 0; pick <= 4; pick++) {
+        const m = mafiaCount(n, pick);
+        // Even after the first night's kill, the town still outnumbers the Mafia.
+        expect(n - m - 1).toBeGreaterThan(m);
+        expect(mafiaCap(playersFor(m))).toBeGreaterThanOrEqual(m);
+      }
     }
   });
 
@@ -247,6 +264,31 @@ describe('mafia/dom', () => {
     expect(app.querySelector<HTMLButtonElement>('[data-action="act"][data-seat="2"]')!.disabled).toBe(true);
     expect(app.querySelector<HTMLButtonElement>('[data-action="act"][data-seat="3"]')!.disabled).toBe(false);
     expect(app.querySelector('.skip-row')?.textContent).toMatch(/Esme/);
+  });
+
+  it('marks Mafia partners in the vote and on the role card, and tells a lone Mafia', async () => {
+    const me = { seat: 2, name: 'Bilal', host: false, role: 'mafia' as Role, alive: true };
+    const view = makeView({
+      phase: 'vote', round: 2, version: 6, deadline: Date.now() + 60000, me,
+      players: NAMES.map((_, i) => player(i + 1, { role: i === 1 || i === 3 || i === 4 ? 'mafia' : null, alive: i !== 4 })),
+    });
+    let app = await rejoin(view);
+    await flush();
+    expect(app.querySelector('[data-seat="4"]')?.classList.contains('ally')).toBe(true);
+    expect(app.querySelector('[data-seat="4"] .ally-tag')?.textContent).toBe('Partner');
+    expect(app.querySelector('[data-seat="2"] .ally-tag')).toBeNull();
+    expect(app.querySelector('[data-seat="3"] .ally-tag')).toBeNull();
+    click(app.querySelector('[data-action="toggle-role"]')!);
+    expect(app.querySelector('.role-card .partners')?.textContent).toBe('Your partners: Dev, Esme (out)');
+
+    app = await rejoin(makeView({
+      phase: 'day', round: 1, version: 3, deadline: Date.now() + 60000, me,
+      players: NAMES.map((_, i) => player(i + 1, { role: i === 1 ? 'mafia' : null })),
+    }));
+    await flush();
+    click(app.querySelector('[data-action="toggle-role"]')!);
+    expect(app.querySelector('.role-card .partners')?.textContent).toBe('You are the only Mafia. Work alone.');
+    expect(app.querySelector('.ally-tag')).toBeNull();
   });
 
   it('escapes player names everywhere', async () => {

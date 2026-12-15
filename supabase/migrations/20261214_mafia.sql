@@ -473,11 +473,11 @@ begin
     if r.phase <> 'lobby' then raise exception 'game_started' using errcode = '55000'; end if;
     select count(*) into players from public.mafia_players where room = r.id and not (is_host and r.moderated);
     if players < 4 then raise exception 'need_players' using errcode = '22023'; end if;
-    -- At most a third of the table, and always fewer than the town, so the
-    -- game can never open at parity.
+    -- One Mafia per three players (4-5: 1, 6-8: 2, 9-11: 3, 12: 4), so the
+    -- town still outnumbers the Mafia after the first night's kill.
     mafia_count := least(
       coalesce(nullif((r.settings->>'mafia')::integer, 0), case when players >= 10 then 3 when players >= 7 then 2 else 1 end),
-      4, ceil(players / 3.0)::integer, (players - 1) / 2);
+      4, greatest(1, players / 3));
     update public.mafia_players set role = 'moderator', alive = true where room = r.id and is_host and r.moderated;
     with shuffled as (
       select seat, row_number() over (order by random()) n
