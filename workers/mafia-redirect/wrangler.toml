@@ -1,0 +1,6 @@
+# Deploy: cd workers/mafia-redirect && npx wrangler deploy (creates the mafia.vanshul.com DNS record)
+name = "mafia-redirect"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = false
+routes = [{ pattern = "mafia.vanshul.com", custom_domain = true }]
