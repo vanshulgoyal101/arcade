@@ -13,10 +13,11 @@ const api = vi.hoisted(() => ({
 }));
 
 const narrator = vi.hoisted(() => ({ stopVoice: vi.fn() }));
+const realtime = vi.hoisted(() => ({ live: vi.fn(), close: vi.fn() }));
 
 vi.mock('../mafia/src/api', () => ({
   api,
-  live: vi.fn(async () => ({ ping() {}, close() {}, connected: false })),
+  live: realtime.live,
   warm: vi.fn(),
   ApiError: class ApiError extends Error {
     code: string;
@@ -67,6 +68,7 @@ const flush = async () => {
 const load = (seed?: () => void) => mountGame(() => import('../mafia/src/main.ts'), seed);
 
 const rejoin = (view: View) => {
+  history.replaceState(null, '', `/mafia/?room=${view.code}`);
   api.state.mockResolvedValue(view);
   return load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: view.me.name, rooms: { [view.code]: TOK } })));
 };
@@ -78,6 +80,8 @@ describe('mafia/dom', () => {
     window.arcadeTrack = vi.fn();
     for (const fn of Object.values(api)) fn.mockReset();
     narrator.stopVoice.mockReset();
+    realtime.close.mockReset();
+    realtime.live.mockReset().mockResolvedValue({ ping() {}, close: realtime.close, connected: false });
     globalThis.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia;
     history.replaceState(null, '', '/mafia/');
   });
@@ -121,6 +125,7 @@ describe('mafia/dom', () => {
   });
 
   it('shows connection loss while retrying and recovers when the browser comes online', async () => {
+    history.replaceState(null, '', '/mafia/?room=ABCDE');
     api.state.mockRejectedValueOnce(new Error('offline'));
     const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: 'Asha', rooms: { ABCDE: TOK } })));
     await flush();
@@ -393,6 +398,8 @@ describe('mafia/dom', () => {
     click(app.querySelector('[data-action="offer-host"][data-seat="3"]')!);
     expect(app.querySelector('[data-action="transfer"][data-seat="3"]')).not.toBeNull();
     click(app.querySelector('[data-action="leave"]')!);
+    expect(api.leave).not.toHaveBeenCalled();
+    click(app.querySelector('[data-action="confirm-leave"]')!);
     await flush();
     expect(narrator.stopVoice).toHaveBeenCalledOnce();
     expect(app.querySelector('#entry')).not.toBeNull();
@@ -432,6 +439,7 @@ describe('mafia/dom', () => {
   });
 
   it('drops a stale seat and returns home when the room is gone', async () => {
+    history.replaceState(null, '', '/mafia/?room=ABCDE');
     const { ApiError } = await import('../mafia/src/api');
     api.state.mockRejectedValue(new ApiError('not_in_room'));
     const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: 'Asha', rooms: { ABCDE: TOK } })));
@@ -487,6 +495,7 @@ describe('mafia/dom', () => {
   });
 
   it('carries a saved avatar into the next room and skips the picker on old servers', async () => {
+    history.replaceState(null, '', '/mafia/?room=ABCDE');
     const lobby = makeView({ me: { seat: 1, name: 'Asha', avatar: null, host: true, role: null, alive: true } });
     api.state.mockResolvedValue(lobby);
     api.avatar.mockResolvedValue(lobby);
@@ -522,5 +531,298 @@ describe('mafia/dom', () => {
     expect(JSON.stringify(calls)).not.toMatch(/Asha|ABCDE|villager|11111111/);
     play.mockRestore();
     pause.mockRestore();
+  });
+
+  describe('room navigation and sharing', () => {
+    const OTHER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const writeText = vi.fn();
+    const nativeShare = vi.fn();
+    const legacyCopy = vi.fn();
+    const originalExecCommand = document.execCommand;
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+
+    beforeEach(() => {
+      writeText.mockReset().mockResolvedValue(undefined);
+      nativeShare.mockReset().mockResolvedValue(undefined);
+      legacyCopy.mockReset().mockReturnValue(false);
+      Object.defineProperties(navigator, {
+        clipboard: { value: { writeText }, configurable: true },
+        share: { value: undefined, writable: true, configurable: true },
+      });
+      document.execCommand = legacyCopy;
+    });
+    afterEach(() => {
+      document.execCommand = originalExecCommand;
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      if (originalShare) Object.defineProperty(navigator, 'share', originalShare);
+      else Reflect.deleteProperty(navigator, 'share');
+    });
+
+    for (const phase of ['lobby', 'night', 'day', 'vote', 'over'] as const) {
+      it.each(['host', 'guest', 'eliminated', 'moderator'] as const)(`shares and copies in ${phase} as %s`, async (kind) => {
+        const v = makeView({
+          phase, round: 2, moderated: kind === 'moderator',
+          me: { seat: 1, name: 'Asha', host: kind === 'host' || kind === 'moderator',
+            role: kind === 'moderator' ? 'moderator' : 'villager', alive: kind !== 'eliminated' },
+        });
+        const app = await rejoin(v);
+        await flush();
+        click(app.querySelector('[data-action="copy-code"]')!);
+        await flush();
+        expect(writeText).toHaveBeenLastCalledWith('ABCDE');
+        expect(app.querySelector('#toast')?.textContent).toBe('Room code copied');
+        click(app.querySelector('[data-action="share"]')!);
+        await flush();
+        expect(writeText).toHaveBeenLastCalledWith(`${location.origin}/mafia/?room=ABCDE`);
+        expect(app.querySelector('#toast')?.textContent).toBe('Invite link copied');
+        expect(app.querySelector<HTMLAnchorElement>('#back')?.textContent).toMatch(/Mafia/);
+      });
+    }
+
+    it('uses native sharing without exposing the seat token', async () => {
+      navigator.share = nativeShare;
+      const app = await rejoin(makeView({ phase: 'day', round: 2 }));
+      await flush();
+      click(app.querySelector('[data-action="share"]')!);
+      await flush();
+      expect(nativeShare).toHaveBeenCalledWith({
+        title: 'Mafia — Tiny Arcade',
+        text: 'Join my Mafia game on Tiny Arcade. Room code: ABCDE',
+        url: `${location.origin}/mafia/?room=ABCDE`,
+      });
+      expect(writeText).not.toHaveBeenCalled();
+      expect(JSON.stringify(nativeShare.mock.calls)).not.toContain(TOK);
+    });
+
+    it('leaves the clipboard alone when native sharing is cancelled', async () => {
+      navigator.share = nativeShare;
+      nativeShare.mockRejectedValue(new DOMException('Cancelled', 'AbortError'));
+      const app = await rejoin(makeView());
+      await flush();
+      click(app.querySelector('[data-action="share"]')!);
+      await flush();
+      expect(writeText).not.toHaveBeenCalled();
+      expect(app.querySelector('#toast')?.textContent).toBe('');
+    });
+
+    it('falls back after a share failure and a denied clipboard permission', async () => {
+      navigator.share = nativeShare;
+      nativeShare.mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
+      writeText.mockRejectedValue(new Error('Denied'));
+      legacyCopy.mockReturnValue(true);
+      const app = await rejoin(makeView());
+      await flush();
+      click(app.querySelector('[data-action="share"]')!);
+      await flush();
+      expect(legacyCopy).toHaveBeenCalledWith('copy');
+      expect(app.querySelector('#toast')?.textContent).toBe('Invite link copied');
+      expect(document.querySelector('textarea')).toBeNull();
+    });
+
+    it('reports failed copying honestly and leaves the room code visible', async () => {
+      writeText.mockRejectedValue(new Error('Denied'));
+      const app = await rejoin(makeView({ phase: 'day' }));
+      await flush();
+      click(app.querySelector('[data-action="copy-code"]')!);
+      await flush();
+      expect(app.querySelector('#toast')?.textContent).toMatch(/couldn't copy.*ABCDE/i);
+      expect(app.querySelector('.room-tools')?.textContent).toContain('ABCDE');
+    });
+
+    it('shows saved rooms on home without automatically entering one', async () => {
+      api.state.mockResolvedValue(makeView());
+      const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({
+        name: 'Asha', rooms: { ABCDE: TOK, FGHJK: OTHER },
+      })));
+      await flush();
+      expect(api.state).not.toHaveBeenCalled();
+      expect(app.querySelector('#entry')).not.toBeNull();
+      expect([...app.querySelectorAll<HTMLElement>('[data-action="rejoin"]')].map((el) => el.dataset.code))
+        .toEqual(['FGHJK', 'ABCDE']);
+      expect(app.innerHTML).not.toContain(TOK);
+      expect(app.innerHTML).not.toContain(OTHER);
+    });
+
+    it('preserves the entered room code and name when switching home tabs', async () => {
+      const app = await load();
+      click(app.querySelector('[data-tab="join"]')!);
+      app.querySelector<HTMLInputElement>('#code')!.value = 'FGHJK';
+      app.querySelector<HTMLInputElement>('#name')!.value = 'Riya';
+      click(app.querySelector('[data-tab="host"]')!);
+      click(app.querySelector('[data-tab="join"]')!);
+      expect(app.querySelector<HTMLInputElement>('#code')?.value).toBe('FGHJK');
+      expect(app.querySelector<HTMLInputElement>('#name')?.value).toBe('Riya');
+    });
+
+    it('does not replace a pending rejoin with a home form when the page is hidden', async () => {
+      api.state.mockReturnValue(new Promise(() => {}));
+      history.replaceState(null, '', '/mafia/?room=ABCDE');
+      const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: 'Asha', rooms: { ABCDE: TOK } })));
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(app.querySelector('.loading-screen')).not.toBeNull();
+        expect(app.querySelector('#entry')).toBeNull();
+        app.querySelector<HTMLAnchorElement>('#back')!.click();
+        expect(app.querySelector('#entry')).not.toBeNull();
+      } finally {
+        visibility.mockRestore();
+      }
+    });
+
+    it('goes home without losing the seat, clears private UI and rejoins without a new join', async () => {
+      const v = night('mafia');
+      const app = await rejoin(v);
+      await flush();
+      expect(app.querySelector('#reveal')?.hasAttribute('hidden')).toBe(false);
+      click(app.querySelector('#reveal-ok')!);
+      click(app.querySelector('[data-action="toggle-role"]')!);
+      app.querySelector<HTMLAnchorElement>('#back')!.click();
+      await flush();
+      expect(api.leave).not.toHaveBeenCalled();
+      expect(narrator.stopVoice).toHaveBeenCalled();
+      expect(realtime.close).toHaveBeenCalled();
+      expect(location.search).toBe('');
+      expect(app.querySelector('#entry')).not.toBeNull();
+      expect(app.querySelector('#reveal')?.hasAttribute('hidden')).toBe(true);
+      expect(app.querySelector('#reveal')?.textContent).toBe('');
+      expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms.ABCDE).toBe(TOK);
+      const before = api.state.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(api.state).toHaveBeenCalledTimes(before);
+
+      api.state.mockResolvedValue({ ...v, phase: 'day', version: 4 });
+      click(app.querySelector('[data-action="rejoin"][data-code="ABCDE"]')!);
+      await flush();
+      expect(api.state).toHaveBeenLastCalledWith(TOK);
+      expect(api.join).not.toHaveBeenCalled();
+      expect(location.search).toBe('?room=ABCDE');
+      expect(app.querySelector('.role-card')?.classList.contains('open')).toBe(false);
+      expect(document.body.dataset.phase).toBe('day');
+    });
+
+    it('removes only a closed recent room and does not discard seats on network errors', async () => {
+      const { ApiError } = await import('../mafia/src/api');
+      const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({
+        name: 'Asha', rooms: { ABCDE: TOK, FGHJK: OTHER },
+      })));
+      api.state.mockRejectedValue(new ApiError('not_in_room'));
+      click(app.querySelector('[data-action="rejoin"][data-code="ABCDE"]')!);
+      await flush();
+      expect(app.querySelector('[data-action="rejoin"][data-code="ABCDE"]')).toBeNull();
+      expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms).toEqual({ FGHJK: OTHER });
+
+      api.state.mockRejectedValue(new Error('Offline'));
+      click(app.querySelector('[data-action="rejoin"][data-code="FGHJK"]')!);
+      await flush();
+      expect(app.querySelector('#connection')?.hasAttribute('hidden')).toBe(false);
+      app.querySelector<HTMLAnchorElement>('#back')!.click();
+      expect(app.querySelector('[data-action="rejoin"][data-code="FGHJK"]')).not.toBeNull();
+    });
+
+    it('does not restore a room from a late action response after going home', async () => {
+      let finish!: (value: View) => void;
+      api.host.mockReturnValue(new Promise<View>((resolve) => { finish = resolve; }));
+      const app = await rejoin(makeView());
+      await flush();
+      click(app.querySelector('[data-action="start"]')!);
+      await flush();
+      app.querySelector<HTMLAnchorElement>('#back')!.click();
+      finish(night('mafia'));
+      await flush();
+      expect(app.querySelector('#entry')).not.toBeNull();
+      expect(app.querySelector('#reveal')?.hasAttribute('hidden')).toBe(true);
+      expect(location.search).toBe('');
+    });
+
+    it('keeps a newly created seat in recent rooms if the player switches rooms before creation finishes', async () => {
+      let finish!: (value: { code: string; token: string }) => void;
+      api.create.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      api.state.mockResolvedValue(makeView());
+      const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({
+        name: 'Asha', rooms: { ABCDE: TOK },
+      })));
+      app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+      click(app.querySelector('[data-action="rejoin"][data-code="ABCDE"]')!);
+      await flush();
+      finish({ code: 'FGHJK', token: OTHER });
+      await flush();
+      expect(location.search).toBe('?room=ABCDE');
+      expect(app.querySelector('.code-tiles')?.textContent).toBe('ABCDE');
+      app.querySelector<HTMLAnchorElement>('#back')!.click();
+      expect(app.querySelectorAll('[data-action="rejoin"]')).toHaveLength(2);
+      expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms.FGHJK).toBe(OTHER);
+    });
+
+    it('starts a new room fetch immediately and ignores an old fetch even when rejoining the same seat', async () => {
+      const app = await rejoin(makeView());
+      await flush();
+      let finish!: (value: View) => void;
+      api.state.mockReturnValueOnce(new Promise<View>((resolve) => { finish = resolve; }));
+      await vi.advanceTimersByTimeAsync(2500);
+      app.querySelector<HTMLAnchorElement>('#back')!.click();
+      api.state.mockResolvedValue(makeView({ phase: 'day', round: 2, version: 5 }));
+      click(app.querySelector('[data-action="rejoin"][data-code="ABCDE"]')!);
+      await flush();
+      expect(document.body.dataset.phase).toBe('day');
+      finish(makeView({ phase: 'over', version: 99 }));
+      await flush();
+      expect(document.body.dataset.phase).toBe('day');
+    });
+
+    it('drops queued commands and ignores late errors after navigating to another room', async () => {
+      const { ApiError } = await import('../mafia/src/api');
+      let fail!: (reason: Error) => void;
+      api.host.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+      const app = await rejoin(makeView());
+      await flush();
+      click(app.querySelector('[data-action="day"][data-value="60"]')!);
+      click(app.querySelector('[data-action="day"][data-value="120"]')!);
+      await flush();
+      app.querySelector<HTMLAnchorElement>('#back')!.click();
+      api.create.mockResolvedValue({ code: 'FGHJK', token: OTHER });
+      api.state.mockResolvedValue(makeView({ code: 'FGHJK' }));
+      app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+      expect(location.search).toBe('?room=FGHJK');
+      fail(new ApiError('not_in_room'));
+      await flush();
+      expect(api.host).toHaveBeenCalledTimes(1);
+      expect(location.search).toBe('?room=FGHJK');
+      expect(app.querySelector('.code-tiles')?.textContent).toBe('FGHJK');
+      expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms).toEqual({ ABCDE: TOK, FGHJK: OTHER });
+    });
+
+    it('closes late subscriptions and ignores their sync events after rejoining', async () => {
+      const oldClose = vi.fn();
+      let finish!: (value: { ping(): void; close(): void; connected: boolean }) => void;
+      realtime.live.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      const app = await rejoin(makeView());
+      await flush();
+      const oldSync = realtime.live.mock.calls[0][1];
+      app.querySelector<HTMLAnchorElement>('#back')!.click();
+      click(app.querySelector('[data-action="rejoin"]')!);
+      await flush();
+      finish({ ping() {}, close: oldClose, connected: true });
+      await flush();
+      expect(oldClose).toHaveBeenCalledOnce();
+      const before = api.state.mock.calls.length;
+      oldSync();
+      await flush();
+      expect(api.state).toHaveBeenCalledTimes(before);
+    });
+
+    it('allows cancelling permanent departure without losing the saved seat', async () => {
+      const app = await rejoin(makeView());
+      await flush();
+      click(app.querySelector('[data-action="leave"]')!);
+      click(app.querySelector('[data-action="cancel-leave"]')!);
+      expect(api.leave).not.toHaveBeenCalled();
+      expect(app.querySelector('[data-action="confirm-leave"]')).toBeNull();
+      expect(JSON.parse(localStorage.getItem('mafia.v1')!).rooms.ABCDE).toBe(TOK);
+    });
   });
 });

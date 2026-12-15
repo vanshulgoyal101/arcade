@@ -202,6 +202,24 @@ and `mafia_leave`. Guests are not Supabase users; each seat gets a random token
 that the browser keeps in `localStorage` (`mafia.v1`), so guests can never submit
 leaderboard scores.
 
+The Mafia header returns to Mafia home without removing the player's seat.
+Home lists recent rooms saved on this browser; Rejoin reuses the private seat
+token, including during an active game. A bare home URL stays on home, while a
+saved `?room=CODE` link or refresh resumes that room. Games continue while a
+player is away. Closed or removed seats disappear when rejoining is attempted;
+network failures keep the saved seat for retry.
+
+Room-code copying and invite sharing remain available in every phase, for all
+players and the moderator. Native sharing falls back to the shared clipboard
+helper. Permanent departure is a separate, confirmed action in the lobby or
+after a game; it removes the seat and still hands over hosting as before.
+Returning home clears private role UI, narration and subscriptions. Async work
+is scoped to a room visit so late responses cannot reopen a room or overwrite
+another visit, even when the same seat is rejoined.
+The browser suite runs [scripts/mafia-navigation.mjs](scripts/mafia-navigation.mjs)
+against fixture RPCs at 320/390/768/1280px, covering every phase as host and guest
+without writing production data.
+
 `mafia_view` builds each player's view server-side, so a player only ever
 receives their own role, their Mafia partners, their own night action (or the
 team's kill picks), detective results after dawn, and roles revealed by the

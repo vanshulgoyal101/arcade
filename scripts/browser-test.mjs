@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { GAME_ORDER, gameName } from '../assets/games.js';
 import { verifyResultCycles } from './result-lifecycle.mjs';
 import { verifyLayoutStability } from './layout-stability.mjs';
+import { verifyMafiaNavigation } from './mafia-navigation.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 // Party games keep no scores, so the score-game checks (result overlay, rails,
@@ -36,6 +37,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
   browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
+  await verifyMafiaNavigation(browser, base, artifacts);
   await verifyLayoutStability(browser, base);
   for (const width of [1440, 1024, 390, 320]) {
     for (const signedIn of [false, true]) {

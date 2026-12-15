@@ -173,6 +173,11 @@ em { font-style: normal; color: var(--muted); font-weight: 500; }
   font-size: clamp(1.6rem, 6vw, 2.1rem); font-weight: 900; font-variant-numeric: tabular-nums;
 }
 .room-card .row { justify-content: center; }
+.room-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.room-code { letter-spacing: .12em; color: var(--text); }
+.recent-list { display: grid; gap: 8px; list-style: none; padding: 0; margin: 14px 0 0; }
+.recent-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.leave-confirm { display: grid; gap: 12px; }
 .people { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .people + .btn, .people + .waiting { margin-top: 16px; }
 .person { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border-radius: 12px; background: var(--bg-soft); }
@@ -321,6 +326,7 @@ body[data-phase="day"] .timer-track span { color: var(--town); }
   max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 12px;
   background: #f3f1f4; color: #111; font-weight: 600; box-shadow: var(--shadow);
   transition: opacity .2s, transform .2s;
+  overflow-wrap: anywhere;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 

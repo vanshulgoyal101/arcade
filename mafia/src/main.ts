@@ -1,4 +1,5 @@
 import { track } from '../../shared/telemetry';
+import { copyToClipboard } from '../../shared/clipboard';
 import './styles.css';
 import { api, live, warm, ApiError, type Live, type Player, type Role, type View } from './api';
 import { AVATAR_COUNT, AVATAR_ORDER, avatarArt, avatarName, avatarTagline } from './avatars';
@@ -43,7 +44,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
   <div class="shell">
     <header class="topbar">
-      <a class="back" href="${ARCADE_URL}">← Arcade</a>
+      <a class="back" id="back" href="${ARCADE_URL}">← Arcade</a>
       <h1 class="title">${ICON.mask(22)} Mafia</h1>
       <div class="top-actions"><button type="button" class="icon-btn" id="voice"></button></div>
     </header>
@@ -61,6 +62,7 @@ const toastEl = app.querySelector<HTMLDivElement>('#toast')!;
 const voiceBtn = app.querySelector<HTMLButtonElement>('#voice')!;
 const revealEl = app.querySelector<HTMLDivElement>('#reveal')!;
 const connectionEl = app.querySelector<HTMLDivElement>('#connection')!;
+const backLink = app.querySelector<HTMLAnchorElement>('#back')!;
 
 let toastTimer = 0;
 function toast(message: string): void {
@@ -73,7 +75,9 @@ function toast(message: string): void {
 // ---------- state ----------
 let view: View | null = null;
 let token: string | null = null;
+let roomVisit = 0;
 let channel: Live | null = null;
+let channelKey: string | null = null;
 let clockOffset = 0;
 let clockSynced = false;
 let lastKey = '';
@@ -81,15 +85,30 @@ let shownRole = false;
 let pollTimer = 0;
 let expiredFor: number | null = null;
 let pendingHost: number | null = null;
+let pendingLeave = false;
 let avatarMenu = false;
 let avatarMenuFresh = false;
 let avatarSyncedFor = '';
-let homeTab: 'host' | 'join' = codeFromUrl() ? 'join' : 'host';
+let homeCode = codeFromUrl();
+let homeTab: 'host' | 'join' = homeCode ? 'join' : 'host';
+let rejoiningRoom = false;
 let connectionLost = !navigator.onLine;
 
 function renderConnection(): void {
   connectionEl.hidden = !connectionLost;
 }
+
+function renderBack(): void {
+  backLink.href = token ? location.pathname : ARCADE_URL;
+  backLink.textContent = token ? '← Mafia' : '← Arcade';
+  backLink.setAttribute('aria-label', token ? 'Back to Mafia home' : 'Back to Arcade');
+}
+
+backLink.addEventListener('click', (event) => {
+  if (!token) return;
+  event.preventDefault();
+  goHome('Your seat is saved. Rejoin from Recent rooms.');
+});
 
 function setConnectionLost(lost: boolean): void {
   if (connectionLost === lost) return;
@@ -222,34 +241,44 @@ function setUrl(code: string | null): void {
 
 // Requests run one at a time; a click made while another is in flight waits its turn instead of being dropped.
 let queue: Promise<unknown> = Promise.resolve();
-function run<T>(task: () => Promise<T>, button?: HTMLButtonElement | null): Promise<T | undefined> {
+function run<T>(task: () => Promise<T>, button?: HTMLButtonElement | null, done?: (value: T) => void): Promise<T | undefined> {
   if (button?.classList.contains('loading')) return Promise.resolve(undefined);
   button?.classList.add('loading');
   if (button) {
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
   }
-  const next = queue.then(() => runNow(task, button));
+  const visit = roomVisit;
+  const next = queue.then(() => runNow(task, visit, button, done));
   queue = next.catch(() => undefined);
   return next;
 }
 
-async function runNow<T>(task: () => Promise<T>, button?: HTMLButtonElement | null): Promise<T | undefined> {
+async function runNow<T>(task: () => Promise<T>, visit: number, button?: HTMLButtonElement | null, done?: (value: T) => void): Promise<T | undefined> {
+  if (visit !== roomVisit) return undefined;
   button?.classList.add('loading');
   if (button) button.disabled = true;
   try {
-    return await task();
+    const result = await task();
+    if (visit !== roomVisit) return undefined;
+    done?.(result);
+    return result;
   } catch (error) {
+    if (visit !== roomVisit) return undefined;
     const raw = error instanceof ApiError ? error.code : 'other';
     const code = raw === 'room_not_found' ? 'room_missing' : ['slow_down', 'busy'].includes(raw) ? 'rate_limit' : raw;
     track('error', ['network', 'room_missing', 'room_full', 'rate_limit', 'phase_closed'].includes(code) ? code : 'other');
     if (error instanceof ApiError && error.code === 'not_in_room') leaveLocal('You are no longer in that room.');
-    else toast(error instanceof Error ? error.message : 'Something went wrong.');
+    else {
+      if (error instanceof ApiError && error.code === 'phase_closed') void refresh();
+      toast(error instanceof Error ? error.message : 'Something went wrong.');
+    }
     return undefined;
   } finally {
     button?.classList.remove('loading');
     button?.removeAttribute('aria-busy');
     if (button?.isConnected) button.disabled = false;
+    if (visit === roomVisit) render();
   }
 }
 
@@ -267,21 +296,25 @@ function refresh(): Promise<void> {
   if (!token) return Promise.resolve();
   if (inflight) return inflight;
   const current = token;
+  const visit = roomVisit;
   inflight = api.state(current)
     .then((next) => {
-      if (token === current) {
+      if (visit === roomVisit && token === current) {
         setConnectionLost(false);
         apply(next);
       }
     })
     .catch((error) => {
-      if (error instanceof ApiError && error.code === 'not_in_room' && token === current) {
+      if (visit !== roomVisit || token !== current) return;
+      if (error instanceof ApiError && error.code === 'not_in_room') {
         leaveLocal(view?.phase === 'lobby' ? 'You were removed from the room.' : 'That room has closed.');
-      } else if (token === current) {
+      } else {
         setConnectionLost(true);
       }
     })
-    .finally(() => { inflight = null; schedulePoll(); });
+    .finally(() => {
+      if (visit === roomVisit) { inflight = null; schedulePoll(); }
+    });
   return inflight;
 }
 
@@ -303,11 +336,13 @@ function apply(next: View, broadcast = false): void {
     track('avatar_use', 'cast-v2', validAvatar(next.me.avatar) ?? 0);
   }
   if (previous?.code === next.code && previous.phase !== 'over' && next.phase === 'over') track('game_complete');
-  if (!channel || previous?.channel !== next.channel) {
+  if (channelKey !== next.channel) {
     channel?.close();
     channel = null;
-    void live(next.channel, () => { void refresh(); }).then((c) => {
-      if (view?.channel === next.channel && token) channel = c;
+    channelKey = next.channel;
+    const visit = roomVisit;
+    void live(next.channel, () => { if (visit === roomVisit) void refresh(); }).then((c) => {
+      if (visit === roomVisit && view?.channel === next.channel && token) channel = c;
       else c.close();
     });
   }
@@ -316,6 +351,7 @@ function apply(next: View, broadcast = false): void {
     toast(next.moderated ? 'You are now the moderator.' : 'You are now the host.');
   }
   if (avatarMenu && (next.phase !== 'lobby' || previous?.code !== next.code)) avatarMenu = false;
+  if (previous?.phase !== next.phase) pendingLeave = false;
   syncAvatar(next);
   if (pendingHost !== null && (previous?.code !== next.code || !canTransfer(next) || !next.players.some((p) => p.seat === pendingHost))) pendingHost = null;
   const changedPhase = previous && (previous.phase !== next.phase || previous.round !== next.round);
@@ -339,7 +375,12 @@ function syncAvatar(v: View): void {
   const wanted = validAvatar(store.avatar);
   if (!wanted || validAvatar(v.me.avatar) === wanted) return;
   const t = token;
-  void api.avatar(t, wanted).then((next) => { if (token === t) apply(next, true); }).catch(() => undefined);
+  const visit = roomVisit;
+  void api.avatar(t, wanted).then((next) => {
+    if (visit === roomVisit && token === t) apply(next, true);
+  }).catch((error: unknown) => {
+    if (visit === roomVisit && token === t) toast(error instanceof Error ? error.message : 'Could not restore your avatar.');
+  });
 }
 
 function pickAvatar(value: number | null): void {
@@ -351,8 +392,8 @@ function pickAvatar(value: number | null): void {
   screen.querySelector<HTMLElement>('[data-action="avatar-menu"]')?.focus({ preventScroll: true });
   if (validAvatar(view.me.avatar) === value) return;
   const t = token;
-  void run(async () => {
-    apply(await api.avatar(t, value), true);
+  void run(() => api.avatar(t, value), undefined, (next) => {
+    apply(next, true);
     track('avatar_select', 'cast-v2', value ?? 0);
   });
 }
@@ -364,33 +405,63 @@ function closeAvatarMenu(refocus: boolean): void {
   if (refocus) screen.querySelector<HTMLElement>('[data-action="avatar-menu"]')?.focus({ preventScroll: true });
 }
 
-function enter(code: string, newToken: string): void {
+function rememberRoom(code: string, newToken: string): void {
+  delete store.rooms[code];
   store.rooms[code] = newToken;
   saveStore();
+  if (!token) render();
+}
+
+function enter(code: string, newToken: string, rejoining = false): void {
+  resetRoom();
   token = newToken;
+  rememberRoom(code, newToken);
+  rejoiningRoom = rejoining;
   setUrl(code);
-  screen.innerHTML = '<div class="loading-screen"><span class="spinner"></span>Opening your room…</div>';
+  render();
   void refresh();
+}
+
+function resetRoom(): void {
+  roomVisit++;
+  if (token) stopVoice();
+  channel?.close();
+  channel = null;
+  channelKey = null;
+  clearTimeout(pollTimer);
+  inflight = null;
+  queue = Promise.resolve();
+  token = null;
+  view = null;
+  clockOffset = 0;
+  clockSynced = false;
+  expiredFor = null;
+  shownRole = false;
+  revealEl.hidden = true;
+  revealEl.replaceChildren();
+  setConnectionLost(false);
+  lastKey = '';
+  pendingHost = null;
+  pendingLeave = false;
+  avatarMenu = false;
+  avatarSyncedFor = '';
+}
+
+function goHome(message?: string): void {
+  resetRoom();
+  homeTab = 'host';
+  homeCode = '';
+  setUrl(null);
+  renderVoice();
+  render();
+  if (message) toast(message);
 }
 
 function leaveLocal(message?: string): void {
   if (view) delete store.rooms[view.code];
   else for (const [code, t] of Object.entries(store.rooms)) if (t === token) delete store.rooms[code];
   saveStore();
-  channel?.close();
-  channel = null;
-  clearTimeout(pollTimer);
-  token = null;
-  view = null;
-  setConnectionLost(false);
-  lastKey = '';
-  pendingHost = null;
-  avatarMenu = false;
-  avatarSyncedFor = '';
-  stopVoice();
-  setUrl(null);
-  render();
-  if (message) toast(message);
+  goHome(message);
 }
 
 // Timer: update text in place; ask the server to settle a phase once it expires.
@@ -404,7 +475,8 @@ setInterval(() => {
   screen.querySelector('.clock')?.classList.toggle('urgent', isUrgent(left));
   if (left === 0 && expiredFor !== view.deadline) {
     expiredFor = view.deadline;
-    setTimeout(() => { void refresh(); }, 250 + Math.random() * 600);
+    const visit = roomVisit;
+    setTimeout(() => { if (visit === roomVisit) void refresh(); }, 250 + Math.random() * 600);
   }
 }, 250);
 
@@ -446,8 +518,21 @@ document.addEventListener('keydown', (event) => {
 });
 
 // ---------- screens ----------
+function recentRoomsHtml(): string {
+  const codes = Object.keys(store.rooms).reverse();
+  if (!codes.length) return '';
+  return `<section class="card recent-rooms" aria-labelledby="recent-title">
+    <h3 id="recent-title">Recent rooms</h3>
+    <p class="muted small">Your saved seats on this browser. Games keep going while you’re away.</p>
+    <ul class="recent-list">
+      ${codes.map((code) => `<li><span>Room <strong class="room-code">${esc(code)}</strong></span>
+        <button type="button" class="btn tiny" data-action="rejoin" data-code="${esc(code)}" aria-label="Rejoin room ${esc(code)}">Rejoin</button></li>`).join('')}
+    </ul>
+  </section>`;
+}
+
 function homeHtml(): string {
-  const code = codeFromUrl();
+  const code = homeCode;
   const name = esc(store.name);
   const tab = homeTab;
   return `
@@ -457,6 +542,7 @@ function homeHtml(): string {
         <h2>Trust no one.</h2>
         <p class="lede">Secret roles on every phone. Play over any call.</p>
       </div>
+      ${recentRoomsHtml()}
       <div class="entry card">
         <div class="tabs" role="tablist">
           <button type="button" role="tab" class="tab" data-tab="host" aria-selected="${tab === 'host'}">Host a game</button>
@@ -488,6 +574,18 @@ function homeHtml(): string {
 
 function codeTiles(code: string): string {
   return `<span class="code-tiles" aria-label="Room code ${esc(code.split('').join(' '))}">${[...code].map((c) => `<span>${esc(c)}</span>`).join('')}</span>`;
+}
+
+function leaveControls(): string {
+  return pendingLeave
+    ? `<div class="leave-confirm" role="group" aria-label="Leave permanently?">
+        <p class="muted small">This removes your seat. Use “Mafia” above to go home and rejoin later.</p>
+        <div class="row">
+          <button type="button" class="btn" data-action="confirm-leave">Leave permanently</button>
+          <button type="button" class="btn ghost" data-action="cancel-leave">Cancel</button>
+        </div>
+      </div>`
+    : '<button type="button" class="btn ghost" data-action="leave">Leave permanently</button>';
 }
 
 function lobbyHtml(v: View): string {
@@ -554,7 +652,7 @@ function lobbyHtml(v: View): string {
             <span>Reveal roles on elimination</span>
           </label>
         </div>
-        <button type="button" class="btn ghost wide" data-action="leave">Leave room</button>
+        ${leaveControls()}
       </aside>
     </section>`;
 }
@@ -698,7 +796,7 @@ function overPanel(v: View): string {
     </ul>
     <div class="row over-actions">
       ${v.me.host ? '<button type="button" class="btn primary" data-action="rematch">Play again</button>' : `<p class="waiting">Waiting for ${esc(v.players.find((p) => p.host)?.name ?? 'the host')}…</p>`}
-      <button type="button" class="btn ghost" data-action="leave">Leave</button>
+      ${leaveControls()}
     </div>
   </div>`;
 }
@@ -763,6 +861,12 @@ function gameHtml(v: View): string {
   const script = v.me.role === 'moderator' ? phaseScript(v) : playerScript(v);
   const panel = v.phase === 'night' ? nightPanel(v) : v.phase === 'day' ? dayPanel(v) : v.phase === 'vote' ? votePanel(v) : overPanel(v);
   return `
+    <div class="room-tools" role="group" aria-label="Room sharing">
+      <button type="button" class="btn tiny ghost" data-action="copy-code" aria-label="Copy room code ${esc(v.code)}">
+        Room <strong class="room-code">${esc(v.code)}</strong>${ICON.copy(16)}
+      </button>
+      <button type="button" class="btn tiny" data-action="share">${ICON.share()} Share</button>
+    </div>
     <section class="game layout">
       <div class="main-col">
         <div class="status card">
@@ -785,14 +889,15 @@ function gameHtml(v: View): string {
 }
 
 function renderKey(v: View | null): string {
-  if (!v) return `home:${homeTab}`;
+  if (!v) return token ? `loading:${roomVisit}` : JSON.stringify(['home', homeTab, homeCode, Object.keys(store.rooms)]);
   const { now: _now, ...rest } = v;
   void _now;
-  return JSON.stringify([rest, shownRole, pendingHost, avatarMenu]);
+  return JSON.stringify([rest, shownRole, pendingHost, pendingLeave, avatarMenu]);
 }
 
 function render(): void {
-  document.body.dataset.phase = view?.phase ?? 'home';
+  renderBack();
+  document.body.dataset.phase = view?.phase ?? (token ? 'loading' : 'home');
   const key = renderKey(view);
   if (key === lastKey) return;
   lastKey = key;
@@ -800,12 +905,16 @@ function render(): void {
   const focusSelector = focusKey
     ? `[data-action="${focusKey.dataset.action}"]${focusKey.dataset.seat ? `[data-seat="${focusKey.dataset.seat}"]` : ''}${focusKey.dataset.value ? `[data-value="${focusKey.dataset.value}"]` : ''}`
     : null;
-  screen.innerHTML = !view ? homeHtml() : view.phase === 'lobby' ? lobbyHtml(view) : gameHtml(view);
+  screen.innerHTML = !view
+    ? token
+      ? `<div class="loading-screen"><span class="spinner"></span>${rejoiningRoom ? 'Rejoining' : 'Opening'} your room…</div>`
+      : homeHtml()
+    : view.phase === 'lobby' ? lobbyHtml(view) : gameHtml(view);
   // Only the opening render animates the avatar picker; live updates redraw it in place.
   avatarMenuFresh = false;
   if (focusSelector) screen.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
-  if (!view) {
-    const focusTarget = screen.querySelector<HTMLInputElement>(homeTab === 'join' && !codeFromUrl() ? '#code' : '#name');
+  if (!view && !token) {
+    const focusTarget = screen.querySelector<HTMLInputElement>(homeTab === 'join' && !homeCode ? '#code' : '#name');
     if (focusTarget && matchMedia('(hover: hover)').matches) focusTarget.focus({ preventScroll: true });
   }
 }
@@ -815,25 +924,26 @@ screen.addEventListener('click', (event) => {
   const tab = (event.target as HTMLElement).closest<HTMLElement>('[data-tab]');
   if (tab) {
     const name = screen.querySelector<HTMLInputElement>('#name')?.value;
+    const code = screen.querySelector<HTMLInputElement>('#code')?.value;
     if (name !== undefined) store.name = name.slice(0, 16);
+    if (code !== undefined) homeCode = code;
     homeTab = tab.dataset.tab === 'join' ? 'join' : 'host';
     render();
     return;
   }
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
-  if (!button || button.disabled || !view || !token) return;
+  if (!button || button.disabled) return;
+  if (button.dataset.action === 'rejoin' && !token) {
+    const code = button.dataset.code ?? '';
+    if (store.rooms[code]) enter(code, store.rooms[code], true);
+    return;
+  }
+  if (!view || !token) return;
   const seat = Number(button.dataset.seat);
   const t = token;
   const act = (target: number | null) => {
     const { phase, round } = view!;
-    void run(async () => {
-      try {
-        apply(await api.act(t, target, phase, round), true);
-      } catch (error) {
-        if (error instanceof ApiError && error.code === 'phase_closed') void refresh();
-        throw error;
-      }
-    }, button);
+    void run(() => api.act(t, target, phase, round), button, (next) => apply(next, true));
   };
   switch (button.dataset.action) {
     case 'act':
@@ -844,26 +954,21 @@ screen.addEventListener('click', (event) => {
       act(null);
       break;
     case 'start':
-      void run(async () => apply(await api.host(t, 'start'), true), button);
+      void run(() => api.host(t, 'start'), button, (next) => apply(next, true));
       break;
     case 'advance': {
       const { phase, round } = view;
-      void run(async () => {
-        try {
-          apply(await api.host(t, 'advance', { phase, round }), true);
-          track('host_action', 'advance');
-        } catch (error) {
-          if (error instanceof ApiError && error.code === 'phase_closed') void refresh();
-          throw error;
-        }
-      }, button);
+      void run(() => api.host(t, 'advance', { phase, round }), button, (next) => {
+        apply(next, true);
+        track('host_action', 'advance');
+      });
       break;
     }
     case 'rematch':
-      void run(async () => { apply(await api.host(t, 'rematch'), true); track('host_action', 'rematch'); }, button);
+      void run(() => api.host(t, 'rematch'), button, (next) => { apply(next, true); track('host_action', 'rematch'); });
       break;
     case 'kick':
-      void run(async () => { apply(await api.host(t, 'kick', { seat }), true); track('host_action', 'kick'); }, button);
+      void run(() => api.host(t, 'kick', { seat }), button, (next) => { apply(next, true); track('host_action', 'kick'); });
       break;
     case 'offer-host':
       pendingHost = seat;
@@ -878,32 +983,30 @@ screen.addEventListener('click', (event) => {
     case 'transfer': {
       const name = playerName(seat);
       const title = view.moderated ? 'moderator' : 'host';
-      void run(async () => {
-        try {
-          apply(await api.host(t, 'transfer', { seat }), true);
-          track('host_action', 'transfer');
-          toast(`${name} is now the ${title}.`);
-        } finally {
-          pendingHost = null;
-          render();
-        }
-      }, button);
+      pendingHost = null;
+      void run(() => api.host(t, 'transfer', { seat }), button, (next) => {
+        apply(next, true);
+        track('host_action', 'transfer');
+        toast(`${name} is now the ${title}.`);
+      });
       break;
     }
-    case 'day':
-      void run(async () => {
-        const day = Number(button.dataset.value);
-        apply(await api.host(t, 'settings', { day }), true);
+    case 'day': {
+      const day = Number(button.dataset.value);
+      void run(() => api.host(t, 'settings', { day }), button, (next) => {
+        apply(next, true);
         track('setting', 'day', day);
-      }, button);
+      });
       break;
-    case 'mafia':
-      void run(async () => {
-        const mafia = Number(button.dataset.value);
-        apply(await api.host(t, 'settings', { mafia }), true);
+    }
+    case 'mafia': {
+      const mafia = Number(button.dataset.value);
+      void run(() => api.host(t, 'settings', { mafia }), button, (next) => {
+        apply(next, true);
         track('setting', 'mafia', mafia);
-      }, button);
+      });
       break;
+    }
     case 'avatar-menu':
       avatarMenu = !avatarMenu;
       if (avatarMenu) track('avatar_picker');
@@ -921,12 +1024,21 @@ screen.addEventListener('click', (event) => {
     case 'share': void share(view.code); break;
     case 'copy-code': void copy(view.code, 'Room code copied'); break;
     case 'leave':
-      void run(async () => {
-        await api.leave(t);
+      pendingLeave = true;
+      render();
+      screen.querySelector<HTMLElement>('[data-action="confirm-leave"]')?.focus();
+      break;
+    case 'cancel-leave':
+      pendingLeave = false;
+      render();
+      screen.querySelector<HTMLElement>('[data-action="leave"]')?.focus();
+      break;
+    case 'confirm-leave':
+      void run(() => api.leave(t), button, () => {
         track('room_left');
         channel?.ping();
         leaveLocal('You left the room.');
-      }, button);
+      });
       break;
   }
 });
@@ -949,6 +1061,12 @@ screen.addEventListener('focusin', (event) => previewAvatar(event.target));
 
 screen.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && avatarMenu) { closeAvatarMenu(true); return; }
+  if (event.key === 'Escape' && pendingLeave) {
+    pendingLeave = false;
+    render();
+    screen.querySelector<HTMLElement>('[data-action="leave"]')?.focus();
+    return;
+  }
   if (event.key !== 'Escape' || pendingHost === null) return;
   const seat = pendingHost;
   pendingHost = null;
@@ -961,8 +1079,8 @@ screen.addEventListener('change', (event) => {
   if (input.dataset.action === 'reveal' && view && token) {
     const t = token;
     const reveal = input.checked;
-    void run(async () => {
-      apply(await api.host(t, 'settings', { reveal }), true);
+    void run(() => api.host(t, 'settings', { reveal }), undefined, (next) => {
+      apply(next, true);
       track('setting', 'reveal', Number(reveal));
     });
   }
@@ -984,42 +1102,46 @@ screen.addEventListener('submit', (event) => {
   saveStore();
   if (form.dataset.mode === 'join') {
     if (!/^[A-Z]{5}$/.test(code)) { toast('Room codes are 5 letters.'); form.querySelector<HTMLInputElement>('#code')?.focus(); return; }
-    if (store.rooms[code]) { enter(code, store.rooms[code]); return; }
+    if (store.rooms[code]) { enter(code, store.rooms[code], true); return; }
     track('room_join_attempt');
     void run(async () => {
       const joined = await api.join(code, name);
+      rememberRoom(joined.code, joined.token);
       track('room_joined');
+      return joined;
+    }, submit, (joined) => {
       enter(joined.code, joined.token);
-    }, submit);
+    });
   } else {
     const moderated = form.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value === 'moderator';
     track('room_create_attempt', moderated ? 'moderator' : 'app');
     void run(async () => {
       const created = await api.create(name, moderated);
+      rememberRoom(created.code, created.token);
       track('room_created', moderated ? 'moderator' : 'app');
+      return created;
+    }, submit, (created) => {
       enter(created.code, created.token);
-    }, submit);
+    });
   }
 });
 
 async function copy(text: string, message: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(message);
-  } catch {
-    toast(text);
-  }
+  const visit = roomVisit;
+  const copied = await copyToClipboard(text);
+  if (visit === roomVisit) toast(copied ? message : `Couldn't copy automatically: ${text}`);
 }
 
 async function share(code: string): Promise<void> {
+  const visit = roomVisit;
   const url = inviteUrl(code);
   const text = `Join my Mafia game on Tiny Arcade. Room code: ${code}`;
   if (navigator.share) {
     try { await navigator.share({ title: 'Mafia — Tiny Arcade', text, url }); return; } catch (error) {
-      if ((error as DOMException)?.name === 'AbortError') return;
+      if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return;
     }
   }
-  await copy(url, 'Invite link copied');
+  if (visit === roomVisit) await copy(url, 'Invite link copied');
 }
 
 // ---------- boot ----------
@@ -1028,12 +1150,9 @@ renderVoice();
 // tap, instead of that tap paying for a cold import() of a 227KB module.
 (window.requestIdleCallback ?? ((cb: () => void) => { setTimeout(cb, 200); }))(() => warm());
 const urlCode = codeFromUrl();
-const resume = urlCode ? store.rooms[urlCode] : last(Object.values(store.rooms));
+const resume = urlCode ? store.rooms[urlCode] : null;
 if (resume) {
-  token = resume;
-  if (!urlCode) setUrl(Object.keys(store.rooms).find((c) => store.rooms[c] === resume) ?? null);
-  screen.innerHTML = '<div class="loading-screen"><span class="spinner"></span>Rejoining your room…</div>';
-  void refresh();
+  enter(urlCode, resume, true);
 } else {
   render();
 }
