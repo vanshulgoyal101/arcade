@@ -445,7 +445,7 @@ describe('mafia/dom', () => {
     expect(app.querySelector('.av-menu')).toBeNull();
 
     click(app.querySelector('[data-action="avatar-menu"]'));
-    expect(app.querySelectorAll('.av-opt').length).toBe(16);
+    expect(app.querySelectorAll('.av-opt').length).toBe(25);
     expect(app.querySelector('.av-opt[aria-pressed="true"]')?.getAttribute('data-value')).toBe('0');
     expect(app.querySelector('.av-caption strong')?.textContent).toBe('Your initial');
     app.querySelector('.av-opt[data-value="1"]')?.dispatchEvent(new Event('pointerover', { bubbles: true }));
@@ -456,7 +456,7 @@ describe('mafia/dom', () => {
     window.dispatchEvent(new Event('online'));
     await flush();
     expect(app.querySelector('.av-menu')?.classList.contains('fresh')).toBe(false);
-    expect(app.querySelectorAll('.av-opt').length).toBe(16);
+    expect(app.querySelectorAll('.av-opt').length).toBe(25);
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     screen(app).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

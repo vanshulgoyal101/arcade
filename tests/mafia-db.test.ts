@@ -418,12 +418,14 @@ describe('mafia database', () => {
   it('lets each player pick their own avatar and shows it to everyone', async () => {
     const game = await room(['Asha', 'Ben', 'Cy', 'Dev']);
     expect((await state(game.tokens[1])).me.avatar).toBeNull();
+    expect((await call<View>('mafia_avatar($1, $2)', [game.tokens[2], 24])).me.avatar).toBe(24);
+    await call('mafia_avatar($1, null)', [game.tokens[2]]);
     const mine = await call<View>('mafia_avatar($1, $2)', [game.tokens[1], 7]);
     expect(mine.me.avatar).toBe(7);
     const other = await state(game.tokens[0]);
     expect(other.players.map((p) => p.avatar)).toEqual([null, 7, null, null]);
     await fails('mafia_avatar($1, $2)', [game.tokens[1], 0], 'bad_avatar');
-    await fails('mafia_avatar($1, $2)', [game.tokens[1], 16], 'bad_avatar');
+    await fails('mafia_avatar($1, $2)', [game.tokens[1], 25], 'bad_avatar');
     await fails('mafia_avatar(gen_random_uuid(), 3)', [], 'not_in_room');
     await host(game.tokens[0], 'start');
     expect((await call<View>('mafia_avatar($1, null)', [game.tokens[1]])).me.avatar).toBeNull();

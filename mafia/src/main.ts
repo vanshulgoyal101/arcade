@@ -1,6 +1,6 @@
 import './styles.css';
 import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
-import { AVATAR_COUNT, avatarArt, avatarName, avatarTagline } from './avatars';
+import { AVATAR_COUNT, AVATAR_ORDER, avatarArt, avatarName, avatarTagline } from './avatars';
 import { ICON, ROLE_ICON } from './icons';
 import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnabled, setVoiceEnabled, canSpeak, unlockVoice, preloadVoice, stopVoice } from './narrator';
 
@@ -130,7 +130,7 @@ const avatar = (p: Pick<Player, 'seat' | 'name' | 'avatar'>, size = '') => {
 function myAvatar(v: View, p: Player): string {
   if (!('avatar' in v.me)) return avatar(p);
   const current = validAvatar(p.avatar) ?? 0;
-  const options = Array.from({ length: AVATAR_COUNT + 1 }, (_, i) => i);
+  const options = [0, ...AVATAR_ORDER];
   const captionName = current ? avatarName(current) : 'Your initial';
   const captionTagline = current ? avatarTagline(current) : 'Keep it classic';
   return `<span class="av-wrap">

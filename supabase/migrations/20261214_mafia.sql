@@ -66,8 +66,10 @@ create table if not exists public.mafia_throttle (
 create index if not exists mafia_throttle_lookup on public.mafia_throttle (caller, kind, at);
 alter table public.mafia_players add column if not exists caller text;
 alter table public.mafia_rooms add column if not exists banned text[] not null default '{}';
--- Optional picked avatar (1-15); null shows the name's first letter.
-alter table public.mafia_players add column if not exists avatar smallint check (avatar between 1 and 15);
+-- Optional picked avatar (1-24); null shows the name's first letter.
+alter table public.mafia_players add column if not exists avatar smallint;
+alter table public.mafia_players drop constraint if exists mafia_players_avatar_check;
+alter table public.mafia_players add constraint mafia_players_avatar_check check (avatar between 1 and 24);
 
 alter table public.mafia_rooms alter column settings set default '{"day": 180, "night": 45, "vote": 60, "reveal": true, "mafia": 0}';
 
@@ -673,7 +675,7 @@ begin
   if not found then
     raise exception 'not_in_room' using errcode = '28000';
   end if;
-  if p_avatar is not null and (p_avatar < 1 or p_avatar > 15) then
+  if p_avatar is not null and (p_avatar < 1 or p_avatar > 24) then
     raise exception 'bad_avatar' using errcode = '22023';
   end if;
   if me.avatar is distinct from p_avatar then
