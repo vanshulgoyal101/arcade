@@ -112,6 +112,32 @@ describe('mafia/dom', () => {
     expect(app.querySelector('.badge.host')?.textContent).toMatch(/Moderator/);
   });
 
+  it('shows connection loss while retrying and recovers when the browser comes online', async () => {
+    api.state.mockRejectedValueOnce(new Error('offline'));
+    const app = await load(() => localStorage.setItem('mafia.v1', JSON.stringify({ name: 'Asha', rooms: { ABCDE: TOK } })));
+    await flush();
+    expect(app.querySelector('#connection')?.hasAttribute('hidden')).toBe(false);
+    expect(app.querySelector('#connection')?.textContent).toMatch(/Connection lost/);
+    expect(app.querySelector('.loading-screen')?.textContent).toMatch(/Rejoining your room/);
+
+    api.state.mockResolvedValue(makeView());
+    window.dispatchEvent(new Event('online'));
+    await flush();
+    expect(api.state.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(app.querySelector('#connection')?.hasAttribute('hidden')).toBe(true);
+    expect(app.querySelector('.room-card')).not.toBeNull();
+  });
+
+  it('shows an opening state while the first room view loads', async () => {
+    api.create.mockResolvedValue({ code: 'ABCDE', token: TOK });
+    api.state.mockReturnValue(new Promise(() => {}));
+    const app = await load();
+    app.querySelector<HTMLInputElement>('#name')!.value = 'Asha';
+    app.querySelector('#entry')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(app.querySelector('.loading-screen')?.textContent).toMatch(/Opening your room/);
+  });
+
   it('validates the room code before joining', async () => {
     const app = await load();
     click(app.querySelector('[data-tab="join"]')!);
@@ -289,6 +315,23 @@ describe('mafia/dom', () => {
     click(app.querySelector('[data-action="toggle-role"]')!);
     expect(app.querySelector('.role-card .partners')?.textContent).toBe('You are the only Mafia. Work alone.');
     expect(app.querySelector('.ally-tag')).toBeNull();
+  });
+
+  it('hides a revealed secret role when the app goes into the background', async () => {
+    const app = await rejoin(makeView({
+      phase: 'day', round: 1, version: 3, deadline: Date.now() + 60000,
+      me: { seat: 2, name: 'Bilal', host: false, role: 'mafia', alive: true },
+      players: NAMES.map((_, i) => player(i + 1, { role: i === 1 ? 'mafia' : null })),
+    }));
+    await flush();
+    click(app.querySelector('[data-action="toggle-role"]')!);
+    expect(app.querySelector('[data-action="toggle-role"]')?.getAttribute('aria-expanded')).toBe('true');
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(app.querySelector('[data-action="toggle-role"]')?.getAttribute('aria-expanded')).toBe('false');
+    expect(app.querySelector('.role-card')?.textContent).toMatch(/Tap to reveal/);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
 
   it('escapes player names everywhere', async () => {

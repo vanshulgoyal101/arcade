@@ -37,6 +37,10 @@ app.innerHTML = `
       <h1 class="title">${ICON.mask(22)} Mafia</h1>
       <div class="top-actions"><button type="button" class="icon-btn" id="voice"></button></div>
     </header>
+    <div class="connection" id="connection" role="status" aria-live="polite" hidden>
+      <span class="connection-dot" aria-hidden="true"></span>
+      Connection lost — retrying…
+    </div>
     <div id="screen" class="screen"></div>
   </div>
   <div class="reveal" id="reveal" hidden></div>
@@ -46,6 +50,7 @@ const screen = app.querySelector<HTMLDivElement>('#screen')!;
 const toastEl = app.querySelector<HTMLDivElement>('#toast')!;
 const voiceBtn = app.querySelector<HTMLButtonElement>('#voice')!;
 const revealEl = app.querySelector<HTMLDivElement>('#reveal')!;
+const connectionEl = app.querySelector<HTMLDivElement>('#connection')!;
 
 let toastTimer = 0;
 function toast(message: string): void {
@@ -67,6 +72,24 @@ let pollTimer = 0;
 let expiredFor: number | null = null;
 let pendingHost: number | null = null;
 let homeTab: 'host' | 'join' = codeFromUrl() ? 'join' : 'host';
+let connectionLost = !navigator.onLine;
+
+function renderConnection(): void {
+  connectionEl.hidden = !connectionLost;
+}
+
+function setConnectionLost(lost: boolean): void {
+  if (connectionLost === lost) return;
+  connectionLost = lost;
+  renderConnection();
+}
+
+renderConnection();
+addEventListener('offline', () => setConnectionLost(true));
+addEventListener('online', () => {
+  if (token) void refresh();
+  else setConnectionLost(false);
+});
 
 function renderVoice(): void {
   const on = voiceEnabled(view?.moderated);
@@ -167,7 +190,10 @@ let queue: Promise<unknown> = Promise.resolve();
 function run<T>(task: () => Promise<T>, button?: HTMLButtonElement | null): Promise<T | undefined> {
   if (button?.classList.contains('loading')) return Promise.resolve(undefined);
   button?.classList.add('loading');
-  if (button) button.disabled = true;
+  if (button) {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+  }
   const next = queue.then(() => runNow(task, button));
   queue = next.catch(() => undefined);
   return next;
@@ -184,6 +210,7 @@ async function runNow<T>(task: () => Promise<T>, button?: HTMLButtonElement | nu
     return undefined;
   } finally {
     button?.classList.remove('loading');
+    button?.removeAttribute('aria-busy');
     if (button?.isConnected) button.disabled = false;
   }
 }
@@ -203,10 +230,17 @@ function refresh(): Promise<void> {
   if (inflight) return inflight;
   const current = token;
   inflight = api.state(current)
-    .then((next) => { if (token === current) apply(next); })
+    .then((next) => {
+      if (token === current) {
+        setConnectionLost(false);
+        apply(next);
+      }
+    })
     .catch((error) => {
       if (error instanceof ApiError && error.code === 'not_in_room' && token === current) {
         leaveLocal(view?.phase === 'lobby' ? 'You were removed from the room.' : 'That room has closed.');
+      } else if (token === current) {
+        setConnectionLost(true);
       }
     })
     .finally(() => { inflight = null; schedulePoll(); });
@@ -255,6 +289,7 @@ function enter(code: string, newToken: string): void {
   saveStore();
   token = newToken;
   setUrl(code);
+  screen.innerHTML = '<div class="loading-screen"><span class="spinner"></span>Opening your room…</div>';
   void refresh();
 }
 
@@ -267,6 +302,7 @@ function leaveLocal(message?: string): void {
   clearTimeout(pollTimer);
   token = null;
   view = null;
+  setConnectionLost(false);
   lastKey = '';
   pendingHost = null;
   stopVoice();
@@ -292,7 +328,12 @@ setInterval(() => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void refresh();
-  else schedulePoll();
+  else {
+    shownRole = false;
+    revealEl.hidden = true;
+    render();
+    schedulePoll();
+  }
 });
 addEventListener('pageshow', () => { void refresh(); });
 
@@ -404,7 +445,7 @@ function lobbyHtml(v: View): string {
                 ${avatar(p)}
                 <span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}</span>
                 ${p.host ? `<span class="badge host">${ICON.crown()} ${v.moderated ? 'Moderator' : 'Host'}</span>` : ''}
-                <span class="dot${p.online ? ' on' : ''}" title="${p.online ? 'Online' : 'Away'}"></span>
+                <span class="dot${p.online ? ' on' : ''}" role="img" aria-label="${p.online ? 'Online' : 'Away'}" title="${p.online ? 'Online' : 'Away'}"></span>
                 ${isHost ? hostControls(v, p) : ''}
               </li>`).join('')}
           </ul>
@@ -453,8 +494,8 @@ function phaseMeta(v: View): { icon: string; label: string } {
   }
 }
 
-function pickGrid(v: View, options: Player[], selected: number | null, opts: { action: string; marks?: Map<number, string[]>; disabled?: boolean; counts?: Map<number, number>; lockSelf?: boolean }): string {
-  return `<div class="picks" role="group">
+function pickGrid(v: View, options: Player[], selected: number | null, opts: { action: string; label: string; marks?: Map<number, string[]>; disabled?: boolean; counts?: Map<number, number>; lockSelf?: boolean }): string {
+  return `<div class="picks" role="group" aria-label="${esc(opts.label)}">
     ${options.map((p) => {
       const marks = opts.marks?.get(p.seat) ?? [];
       const count = opts.counts?.get(p.seat) ?? 0;
@@ -504,18 +545,18 @@ function nightPanel(v: View): string {
     const partners = partnersOf(v).filter((p) => p.alive);
     return `<div class="panel"><h3>${ICON.target(18)} Choose your target</h3>
       <p class="muted">${partners.length ? `Agree with ${partners.map((p) => esc(p.name)).join(' and ')}. A tie is settled at random.` : 'Pick someone to eliminate tonight.'}</p>
-      ${pickGrid(v, alive.filter((p) => p.role !== 'mafia'), mine, { action: 'act', marks })}
+      ${pickGrid(v, alive.filter((p) => p.role !== 'mafia'), mine, { action: 'act', label: 'Choose a target', marks })}
       <p class="locked">${mine !== null ? `Target: <strong>${esc(playerName(mine))}</strong>. You can change it until night ends.` : 'Tap a player to choose your target.'}</p></div>`;
   }
   if (me.role === 'doctor') {
     return `<div class="panel"><h3>${ICON.shield(18)} Protect someone</h3>
       <p class="muted">If the Mafia picks them tonight, they survive. You can pick yourself.</p>
-      ${pickGrid(v, alive, mine, { action: 'act' })}
+      ${pickGrid(v, alive, mine, { action: 'act', label: 'Choose someone to protect' })}
       <p class="locked">${mine !== null ? `Protecting <strong>${esc(playerName(mine))}</strong>.` : 'Tap a player to protect them.'}</p></div>`;
   }
   return `<div class="panel"><h3>${ICON.search(18)} Investigate someone</h3>
     <p class="muted">You'll learn at dawn whether they are Mafia.</p>
-    ${pickGrid(v, alive.filter((p) => p.seat !== me.seat), mine, { action: 'act' })}
+    ${pickGrid(v, alive.filter((p) => p.seat !== me.seat), mine, { action: 'act', label: 'Choose someone to investigate' })}
     <p class="locked">${mine !== null ? `Investigating <strong>${esc(playerName(mine))}</strong>.` : 'Tap a player to investigate them.'}</p></div>`;
 }
 
@@ -560,7 +601,7 @@ function votePanel(v: View): string {
   return `<div class="panel">
     <div class="card-head"><h3>${ICON.ballot(18)} Vote someone out</h3><span class="count">${v.votes.length}/${alive.length} voted</span></div>
     <p class="muted">${canVote ? 'Most votes is out. A tie, or as many skips as top votes, means nobody leaves.' : 'Watching the vote.'}</p>
-    ${pickGrid(v, alive, mine ? mine.target : null, { action: 'act', counts, marks, disabled: !canVote, lockSelf: true })}
+    ${pickGrid(v, alive, mine ? mine.target : null, { action: 'act', label: 'Vote for a player', counts, marks, disabled: !canVote, lockSelf: true })}
     <div class="skip-row">
       ${canVote ? `<button type="button" class="btn${mine && mine.target === null ? ' sel' : ''}" data-action="skip" aria-pressed="${!!mine && mine.target === null}">${ICON.skip()} Skip vote</button>` : ''}
       ${skips.length ? `<span class="muted">Skipped: ${skips.map(esc).join(', ')}</span>` : ''}
@@ -618,7 +659,7 @@ function rosterCard(v: View): string {
         <li class="person${p.alive ? '' : ' dead'}${p.seat === v.me.seat ? ' me' : ''}">
           ${avatar(p)}<span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}${p.host ? `<span class="host-mark" title="Host" aria-label="Host">${ICON.crown(13)}</span>` : ''}</span>
           ${p.role && (p.seat !== v.me.seat || v.phase === 'over') ? roleTag(p.role) : ''}
-          ${p.alive ? `<span class="dot${p.online ? ' on' : ''}" title="${p.online ? 'Online' : 'Away'}"></span>` : `<span class="out">${ICON.skull(14)}</span>`}
+          ${p.alive ? `<span class="dot${p.online ? ' on' : ''}" role="img" aria-label="${p.online ? 'Online' : 'Away'}" title="${p.online ? 'Online' : 'Away'}"></span>` : `<span class="out" role="img" aria-label="Eliminated">${ICON.skull(14)}</span>`}
           ${hostControls(v, p)}
         </li>`).join('')}
     </ul>

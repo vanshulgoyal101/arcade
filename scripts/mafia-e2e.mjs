@@ -103,7 +103,11 @@ for (let i = 0; i < pages.length; i++) {
   if (roles[i] === 'villager' || roles[i] === 'moderator') continue;
   await pages[i].locator('.panel [data-action="act"]:not([disabled])').first().click();
 }
-await shot(pages[roles.indexOf('mafia')], 'night-mafia-390');
+const mafiaPage = pages[roles.indexOf('mafia')];
+const mafiaViewport = mafiaPage.viewportSize();
+if (mafiaViewport && mafiaViewport.width !== 390) await mafiaPage.setViewportSize({ width: 390, height: 844 });
+await shot(mafiaPage, 'night-mafia-390');
+if (mafiaViewport && mafiaViewport.width !== 390) await mafiaPage.setViewportSize(mafiaViewport);
 for (const p of pages) await p.waitForFunction(() => document.body.dataset.phase === 'day', null, { timeout: 20000 });
 console.log('day reached');
 await shot(host, 'day-1280');
