@@ -17,6 +17,7 @@ const narrator = vi.hoisted(() => ({ stopVoice: vi.fn() }));
 vi.mock('../mafia/src/api', () => ({
   api,
   live: vi.fn(async () => ({ ping() {}, close() {}, connected: false })),
+  warm: vi.fn(),
   ApiError: class ApiError extends Error {
     code: string;
     constructor(code: string, message = code) { super(message); this.code = code; }

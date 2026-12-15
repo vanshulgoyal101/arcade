@@ -1,6 +1,6 @@
 import { track } from '../../shared/telemetry';
 import './styles.css';
-import { api, live, ApiError, type Live, type Player, type Role, type View } from './api';
+import { api, live, warm, ApiError, type Live, type Player, type Role, type View } from './api';
 import { AVATAR_COUNT, AVATAR_ORDER, avatarArt, avatarName, avatarTagline } from './avatars';
 import { ICON, ROLE_ICON } from './icons';
 import { ROLE_INFO, eventLine, last, phaseScript, phaseClips, speak, voiceEnabled, setVoiceEnabled, canSpeak, unlockVoice, preloadVoice, stopVoice } from './narrator';
@@ -1024,6 +1024,9 @@ async function share(code: string): Promise<void> {
 
 // ---------- boot ----------
 renderVoice();
+// Load the Supabase SDK during idle time so it's ready before the first create/join
+// tap, instead of that tap paying for a cold import() of a 227KB module.
+(window.requestIdleCallback ?? ((cb: () => void) => { setTimeout(cb, 200); }))(() => warm());
 const urlCode = codeFromUrl();
 const resume = urlCode ? store.rooms[urlCode] : last(Object.values(store.rooms));
 if (resume) {

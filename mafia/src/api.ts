@@ -86,6 +86,11 @@ function client(): Promise<any> {
   return clientPromise;
 }
 
+/** Starts loading the SDK ahead of time, so the first create/join tap doesn't pay for the cold import(). */
+export function warm(): void {
+  void client().catch(() => { /* a real action will surface the error */ });
+}
+
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   let result: { data: T; error: { message?: string } | null };
   try {
