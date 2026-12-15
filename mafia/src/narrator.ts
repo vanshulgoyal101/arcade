@@ -4,11 +4,11 @@
 import type { LogEntry, Player, View } from './api';
 
 export const ROLE_INFO = {
-  mafia: { name: 'Mafia', team: 'mafia', blurb: 'Each night, pick someone to eliminate with your partners. By day, blend in.' },
-  doctor: { name: 'Doctor', team: 'town', blurb: 'Each night, protect one player (you can pick yourself). Not the same person two nights running.' },
-  detective: { name: 'Detective', team: 'town', blurb: 'Each night, investigate one player to learn whether they are Mafia.' },
-  villager: { name: 'Villager', team: 'town', blurb: 'No night power. Listen closely, find the Mafia and vote them out.' },
-  moderator: { name: 'Moderator', team: 'none', blurb: 'You run the game. You see every role; read the script aloud and move phases on.' },
+  mafia: { name: 'Mafia', team: 'mafia', blurb: 'Pick a victim each night with your partners. Blend in by day.', short: 'Strikes at night' },
+  doctor: { name: 'Doctor', team: 'town', blurb: 'Protect one player each night, even yourself. Never the same one twice in a row.', short: 'Saves a life' },
+  detective: { name: 'Detective', team: 'town', blurb: 'Check one player each night to learn if they are Mafia.', short: 'Finds the truth' },
+  villager: { name: 'Villager', team: 'town', blurb: 'No night power. Find the Mafia and vote them out.', short: 'Votes them out' },
+  moderator: { name: 'Moderator', team: 'none', blurb: 'You run the game and see every role. Read the script aloud.', short: 'Runs the game' },
 } as const;
 
 export const last = <T>(items: T[]): T | undefined => items[items.length - 1];

@@ -414,7 +414,7 @@ function showRole(): void {
       <h2 id="reveal-title">${info.name}</h2>
       <p>${info.blurb}</p>
       ${partnerLine(view!, 'partners')}
-      <p class="hint">${role === 'moderator' ? 'Players see only their own role.' : 'Keep it to yourself.'}</p>
+      <p class="hint">${role === 'moderator' ? 'Players see only their own role.' : 'Keep it secret.'}</p>
       <button type="button" class="btn primary" id="reveal-ok">Got it</button>
     </div>`;
   revealEl.hidden = false;
@@ -435,9 +435,9 @@ function homeHtml(): string {
   return `
     <section class="home">
       <div class="hero">
-        <p class="eyebrow">Party game · 4–12 players</p>
+        <p class="eyebrow">4–12 players · Free</p>
         <h2>Trust no one.</h2>
-        <p class="lede">Play over a call with friends. Phones keep the secrets; the app runs the night.</p>
+        <p class="lede">Secret roles on every phone. Play over any call.</p>
       </div>
       <div class="entry card">
         <div class="tabs" role="tablist">
@@ -454,21 +454,16 @@ function homeHtml(): string {
           ${tab === 'host' ? `
           <fieldset class="modes"><legend>Who runs the game?</legend>
             <label class="mode"><input type="radio" name="mode" value="app" checked />
-              <span><strong>The app narrates</strong><small>Everyone plays, including you.</small></span></label>
+              <span><strong>App narrates</strong><small>Everyone plays</small></span></label>
             <label class="mode"><input type="radio" name="mode" value="moderator" />
-              <span><strong>I'll moderate</strong><small>You read the script and see every role.</small></span></label>
+              <span><strong>I'll moderate</strong><small>You see every role</small></span></label>
           </fieldset>` : ''}
           <button type="submit" class="btn primary wide">${tab === 'host' ? 'Create room' : 'Join room'}</button>
         </form>
       </div>
-      <ol class="steps">
-        <li><span>1</span>Host creates a room and shares the link.</li>
-        <li><span>2</span>Everyone gets a secret role on their phone.</li>
-        <li><span>3</span>Talk it out on your call, then vote.</li>
-      </ol>
-      <ul class="roles-legend">
+      <ul class="roles-legend" aria-label="Roles">
         ${(['mafia', 'doctor', 'detective', 'villager'] as const).map((r) => `
-          <li class="r-${r}"><span class="ic">${ROLE_ICON[r](22)}</span><div><strong>${ROLE_INFO[r].name}</strong><p>${ROLE_INFO[r].blurb}</p></div></li>`).join('')}
+        <li class="r-${r}" title="${ROLE_INFO[r].blurb}"><span class="ic">${ROLE_ICON[r](18)}</span><strong>${ROLE_INFO[r].name}</strong><small>${ROLE_INFO[r].short}</small></li>`).join('')}
       </ul>
     </section>`;
 }
@@ -486,10 +481,7 @@ function lobbyHtml(v: View): string {
   const dayOptions = [60, 120, 180, 300];
   const pick = s.mafia ?? 0;
   const cap = mafiaCap(Math.max(players.length, MIN_PLAYERS));
-  const next = cap < 4 ? ` ${cap + 1} Mafia needs ${playersFor(cap + 1)}.` : '';
-  const mafiaHint = players.length < MIN_PLAYERS
-    ? `${cap} Mafia to start.${next}`
-    : `${cap === 1 ? '1 Mafia' : `Up to ${cap} Mafia`} with ${players.length} players.${next}`;
+  const mafiaHint = cap < 4 ? `${cap + 1} Mafia unlocks at ${playersFor(cap + 1)} players` : '';
   return `
     <section class="lobby layout">
       <div class="main-col">
@@ -497,8 +489,8 @@ function lobbyHtml(v: View): string {
           <p class="eyebrow">Room code</p>
           ${codeTiles(v.code)}
           <div class="row">
-            <button type="button" class="btn primary" data-action="share">${ICON.share()} Invite friends</button>
-            <button type="button" class="btn" data-action="copy-code">${ICON.copy()} Copy code</button>
+            <button type="button" class="btn primary" data-action="share">${ICON.share()} Invite</button>
+            <button type="button" class="btn" data-action="copy-code">${ICON.copy()} Copy</button>
           </div>
         </div>
         <div class="card">
@@ -514,19 +506,19 @@ function lobbyHtml(v: View): string {
               </li>`).join('')}
           </ul>
           ${isHost
-            ? `<button type="button" class="btn primary wide" data-action="start" ${missing ? 'disabled' : ''}>${missing ? `Waiting for ${missing} more player${missing === 1 ? '' : 's'}` : 'Start game'}</button>`
-            : `<p class="waiting">Waiting for ${esc(host?.name ?? 'the host')} to start…</p>`}
+            ? `<button type="button" class="btn primary wide" data-action="start" ${missing ? 'disabled' : ''}>${missing ? `Need ${missing} more player${missing === 1 ? '' : 's'}` : 'Start game'}</button>`
+            : `<p class="waiting">Waiting for ${esc(host?.name ?? 'the host')}…</p>`}
         </div>
       </div>
       <aside class="side-col">
         <div class="card">
           <h3>Game setup</h3>
           <dl class="setup">
-            <div><dt>Narration</dt><dd>${v.moderated ? `${esc(host?.name ?? 'Host')} moderates` : 'The app narrates'}</dd></div>
+            <div><dt>Narrator</dt><dd>${v.moderated ? esc(host?.name ?? 'Host') : 'App'}</dd></div>
             <div><dt>Roles</dt><dd>${roleMix(players.length, pick).split(' · ').filter(Boolean).map((part) => `<span class="nowrap">${part}</span>`).join(' · ') || `Needs ${MIN_PLAYERS}+ players`}</dd></div>
           </dl>
           <div class="setting">
-            <span class="label">Discussion time</span>
+            <span class="label">Day length</span>
             <div class="seg" role="group" aria-label="Discussion time">
               ${dayOptions.map((d) => `<button type="button" data-action="day" data-value="${d}" aria-pressed="${s.day === d}" ${isHost ? '' : 'disabled'}>${d / 60}m</button>`).join('')}
             </div>
@@ -537,11 +529,11 @@ function lobbyHtml(v: View): string {
               <button type="button" data-action="mafia" data-value="0" aria-pressed="${pick === 0}" ${isHost ? '' : 'disabled'}>Auto</button>
               ${[1, 2, 3, 4].map((n) => `<button type="button" data-action="mafia" data-value="${n}" aria-pressed="${pick !== 0 && Math.min(pick, cap) === n}" ${isHost && n <= cap ? '' : 'disabled'}${n > cap ? ` class="na" title="Needs ${playersFor(n)}+ players"` : ''}>${n}</button>`).join('')}
             </div>
-            <p class="mafia-hint">${mafiaHint}</p>
+            ${mafiaHint ? `<p class="mafia-hint">${mafiaHint}</p>` : ''}
           </div>
           <label class="toggle">
             <input type="checkbox" data-action="reveal" ${s.reveal ? 'checked' : ''} ${isHost ? '' : 'disabled'} />
-            <span>Reveal roles when players are out</span>
+            <span>Reveal roles on elimination</span>
           </label>
         </div>
         <button type="button" class="btn ghost wide" data-action="leave">Leave room</button>
@@ -591,13 +583,13 @@ function nightPanel(v: View): string {
       }).join('');
     }).join('');
     return `<div class="panel"><h3>Night actions</h3><ul class="mod-actions">${roles}</ul>
-      <p class="muted">The night ends when everyone has chosen or the timer runs out.</p></div>`;
+      <p class="muted">Ends when all have chosen.</p></div>`;
   }
   if (!me.alive || !me.role || me.role === 'villager') {
     return `<div class="panel sleep">
       <div class="sleep-icon">${ICON.moon(48)}</div>
       <h3>${me.alive ? 'Close your eyes' : 'You are out'}</h3>
-      <p class="muted">${me.alive ? 'The Mafia, Doctor and Detective are choosing. Stay quiet until morning.' : 'Watch quietly — no hints on the call.'}</p>
+      <p class="muted">${me.alive ? 'Stay quiet until morning.' : 'No hints on the call.'}</p>
     </div>`;
   }
   if (me.role === 'mafia') {
@@ -608,20 +600,20 @@ function nightPanel(v: View): string {
     }
     const partners = partnersOf(v).filter((p) => p.alive);
     return `<div class="panel"><h3>${ICON.target(18)} Choose your target</h3>
-      <p class="muted">${partners.length ? `Agree with ${partners.map((p) => esc(p.name)).join(' and ')}. A tie is settled at random.` : 'Pick someone to eliminate tonight.'}</p>
+      ${partners.length ? `<p class="muted">Agree with ${partners.map((p) => esc(p.name)).join(' and ')}. Ties are random.</p>` : ''}
       ${pickGrid(v, alive.filter((p) => p.role !== 'mafia'), mine, { action: 'act', label: 'Choose a target', marks })}
-      <p class="locked">${mine !== null ? `Target: <strong>${esc(playerName(mine))}</strong>. You can change it until night ends.` : 'Tap a player to choose your target.'}</p></div>`;
+      ${mine !== null ? `<p class="locked">Target: <strong>${esc(playerName(mine))}</strong></p>` : ''}</div>`;
   }
   if (me.role === 'doctor') {
     return `<div class="panel"><h3>${ICON.shield(18)} Protect someone</h3>
-      <p class="muted">If the Mafia picks them tonight, they survive. You can pick yourself.</p>
+      <p class="muted">You can pick yourself.</p>
       ${pickGrid(v, alive, mine, { action: 'act', label: 'Choose someone to protect' })}
-      <p class="locked">${mine !== null ? `Protecting <strong>${esc(playerName(mine))}</strong>.` : 'Tap a player to protect them.'}</p></div>`;
+      ${mine !== null ? `<p class="locked">Protecting <strong>${esc(playerName(mine))}</strong></p>` : ''}</div>`;
   }
   return `<div class="panel"><h3>${ICON.search(18)} Investigate someone</h3>
-    <p class="muted">You'll learn at dawn whether they are Mafia.</p>
+    <p class="muted">You'll know at dawn.</p>
     ${pickGrid(v, alive.filter((p) => p.seat !== me.seat), mine, { action: 'act', label: 'Choose someone to investigate' })}
-    <p class="locked">${mine !== null ? `Investigating <strong>${esc(playerName(mine))}</strong>.` : 'Tap a player to investigate them.'}</p></div>`;
+    ${mine !== null ? `<p class="locked">Investigating <strong>${esc(playerName(mine))}</strong></p>` : ''}</div>`;
 }
 
 function nightResult(v: View): string {
@@ -644,8 +636,8 @@ function dayPanel(v: View): string {
     ${nightResult(v)}
     ${checkResult(v)}
     <h3>Discuss</h3>
-    <p class="muted">Talk it over on your call. Who is lying? Voting opens when the timer ends.</p>
-    ${canSkip ? '<button type="button" class="btn primary" data-action="advance">Start the vote now</button>' : ''}
+    <p class="muted">Who is lying? Voting opens when time is up.</p>
+    ${canSkip ? '<button type="button" class="btn primary" data-action="advance">Vote now</button>' : ''}
   </div>`;
 }
 
@@ -664,7 +656,7 @@ function votePanel(v: View): string {
   const canVote = me.alive && me.role !== 'moderator';
   return `<div class="panel">
     <div class="card-head"><h3>${ICON.ballot(18)} Vote someone out</h3><span class="count">${v.votes.length}/${alive.length} voted</span></div>
-    <p class="muted">${canVote ? 'Most votes is out. A tie, or as many skips as top votes, means nobody leaves.' : 'Watching the vote.'}</p>
+    <p class="muted">${canVote ? 'Most votes is out. A tie saves everyone.' : 'Watching the vote.'}</p>
     ${pickGrid(v, alive, mine ? mine.target : null, { action: 'act', label: 'Vote for a player', counts, marks, disabled: !canVote, lockSelf: true })}
     <div class="skip-row">
       ${canVote ? `<button type="button" class="btn${mine && mine.target === null ? ' sel' : ''}" data-action="skip" aria-pressed="${!!mine && mine.target === null}">${ICON.skip()} Skip vote</button>` : ''}
@@ -687,7 +679,7 @@ function overPanel(v: View): string {
         <li class="person${p.alive ? '' : ' dead'}${p.seat === v.me.seat ? ' me' : ''}">${avatar(p)}<span class="pname">${esc(p.name)}${p.seat === v.me.seat ? ' <em>(you)</em>' : ''}${p.host ? `<span class="host-mark" title="Host" aria-label="Host">${ICON.crown(13)}</span>` : ''}</span>${roleTag(p.role)}${hostControls(v, p)}</li>`).join('')}
     </ul>
     <div class="row over-actions">
-      ${v.me.host ? '<button type="button" class="btn primary" data-action="rematch">Play again</button>' : `<p class="waiting">Waiting for ${esc(v.players.find((p) => p.host)?.name ?? 'the host')} to start another round…</p>`}
+      ${v.me.host ? '<button type="button" class="btn primary" data-action="rematch">Play again</button>' : `<p class="waiting">Waiting for ${esc(v.players.find((p) => p.host)?.name ?? 'the host')}…</p>`}
       <button type="button" class="btn ghost" data-action="leave">Leave</button>
     </div>
   </div>`;
@@ -698,7 +690,7 @@ function roleCard(v: View): string {
   if (!role) return '';
   if (role === 'moderator') {
     return `<div class="card role-card r-moderator"><div class="role-face">${ROLE_ICON.moderator(26)}<div><p class="eyebrow">You are</p><strong>Moderator</strong></div></div>
-      <p class="muted small">Read the script aloud. You can move night and vote on early.</p>
+      <p class="muted small">Read the script aloud.</p>
       ${v.phase === 'night' ? '<button type="button" class="btn wide" data-action="advance">End the night now</button>' : ''}</div>`;
   }
   const roleShown = shownRole || v.phase === 'over';
@@ -738,11 +730,19 @@ function storyCard(v: View): string {
   </ol></div>`;
 }
 
+// Players get a one-line status; the panel below already says what to do. Moderators keep the full read-aloud script.
+function playerScript(v: View): string {
+  if (v.phase === 'over') return phaseScript(v);
+  if (v.phase !== 'night') return '';
+  const verdict = last(v.log.filter((l) => l.round === v.round - 1 && (l.kind === 'lynch' || l.kind === 'novote')));
+  return `${verdict ? `${eventLine(verdict, v.players)} ` : ''}Night falls.`;
+}
+
 function gameHtml(v: View): string {
   const meta = phaseMeta(v);
   const timed = v.phase !== 'over' && v.deadline;
   const left = remaining();
-  const script = v.phase === 'day' && v.me.role !== 'moderator' && nightResult(v) ? 'Morning comes. Discuss who you suspect.' : phaseScript(v);
+  const script = v.me.role === 'moderator' ? phaseScript(v) : playerScript(v);
   const panel = v.phase === 'night' ? nightPanel(v) : v.phase === 'day' ? dayPanel(v) : v.phase === 'vote' ? votePanel(v) : overPanel(v);
   return `
     <section class="game layout">
@@ -755,7 +755,7 @@ function gameHtml(v: View): string {
           ${timed ? `<div class="timer-track" aria-hidden="true"><span id="timer-bar" style="transform:scaleX(${timeFraction(v, left)})"></span></div>` : ''}
           ${script ? `<p class="script${v.me.role === 'moderator' ? ' read' : ''}">${v.me.role === 'moderator' ? '<span class="eyebrow">Read aloud</span>' : ''}${esc(script)}</p>` : ''}
         </div>
-        ${!v.me.alive && v.phase !== 'over' && v.me.role !== 'moderator' ? '<div class="notice">You were eliminated. Keep watching, but no hints on the call.</div>' : ''}
+        ${!v.me.alive && v.phase !== 'over' && v.me.role !== 'moderator' ? '<div class="notice">You’re out. No hints on the call.</div>' : ''}
         ${panel}
       </div>
       <aside class="side-col">

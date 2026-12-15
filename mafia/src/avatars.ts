@@ -7,6 +7,8 @@ interface Avatar {
   back?: string;
   /** Softer eyes with lashes and coloured lips. */
   lips?: string;
+  /** Chibi style: big round head, sparkly eyes, blush. */
+  cute?: 'boy' | 'girl';
 }
 
 const face = (skin: string, lips?: string) => lips ? `
@@ -24,6 +26,105 @@ const face = (skin: string, lips?: string) => lips ? `
   <path d="M24 21v2.5l-1 1h2" fill="none" stroke="#6b3b3d" stroke-opacity=".65" stroke-width=".8" stroke-linecap="round"/>
   <path d="M22 26c1.3.8 2.7.8 4 0" fill="none" stroke="#9b5360" stroke-width="1.2" stroke-linecap="round"/>`;
 
+const cuteFace = (skin: string, girl: boolean) => `
+  ${girl ? '' : `<circle cx="13.6" cy="24" r="1.9" fill="${skin}"/><circle cx="34.4" cy="24" r="1.9" fill="${skin}"/>`}
+  <ellipse cx="24" cy="23" rx="10.5" ry="10" fill="${skin}" stroke="#18131d" stroke-opacity=".25" stroke-width=".7"/>
+  <ellipse cx="20" cy="23.4" rx="1.75" ry="2.25" fill="#1d1622"/><ellipse cx="28" cy="23.4" rx="1.75" ry="2.25" fill="#1d1622"/>
+  <circle cx="20.6" cy="22.5" r=".75" fill="#fff"/><circle cx="28.6" cy="22.5" r=".75" fill="#fff"/>
+  <circle cx="19.5" cy="24.4" r=".35" fill="#fff" opacity=".8"/><circle cx="27.5" cy="24.4" r=".35" fill="#fff" opacity=".8"/>
+  ${girl ? '<path d="M18.4 21.6l-1-.8M18.9 21.1l-.6-1M29.6 21.6l1-.8M29.1 21.1l.6-1" stroke="#1d1622" stroke-width=".7" stroke-linecap="round"/>' : ''}
+  <ellipse cx="17.2" cy="26.4" rx="1.9" ry="1.1" fill="#ff6f8e" opacity=".42"/><ellipse cx="30.8" cy="26.4" rx="1.9" ry="1.1" fill="#ff6f8e" opacity=".42"/>
+  <path d="M22.7 26.9q1.3 1.3 2.6 0" fill="none" stroke="#7a3b48" stroke-width=".9" stroke-linecap="round"/>`;
+
+const body = (fill: string) => `<path d="M13 41c1-5.5 5-8.5 11-8.5s10 3 11 8.5c-3 2.7-7 4-11 4s-8-1.3-11-4z" fill="${fill}"/>`;
+
+// Cute chibi cast, mixed in with the noir characters.
+const littleDon: Avatar = {
+  name: 'Little Don', cute: 'boy', tagline: 'Makes offers you can’t refuse. Usually cookies.',
+  colors: ['#3a2a4a', '#f6c9a8', '#ff6b81'],
+  back: `${body('#26212f')}<path d="M21.5 32.6l2.5 4 2.5-4z" fill="#f3f0e8"/>`,
+  accessory: `
+    <path d="M16 15.2c0-5.2 3-7.8 8-7.8s8 2.6 8 7.8z" fill="#2a2433"/><path d="M16.2 13h15.6v2H16.2z" fill="#ff6b81"/>
+    <path d="M10.8 15.6c4-2.2 22.4-2.2 26.4 0-3 1.8-23.4 1.8-26.4 0z" fill="#1e1a26"/>
+    <path d="M21 34.2l3 1.5 3-1.5v3l-3-1.5-3 1.5z" fill="#ff6b81"/>`,
+};
+
+const docDimples: Avatar = {
+  name: 'Doc Dimples', cute: 'boy', tagline: 'Saves you, then blushes about it',
+  colors: ['#123c3f', '#e8b48f', '#4fe0c4'],
+  back: `${body('#2aa38c')}<path d="M21 32.8l3 3.4 3-3.4" fill="none" stroke="#bff5e8" stroke-width="1"/>`,
+  accessory: `
+    <path d="M13.6 21c-.6-6.4 4-10.4 10.4-10.4s11 4 10.4 10.4c-2.2-3-5.2-4.6-8.4-4.4-1.2 1.6-3.4 2.4-5.4 2-2.4-.4-5 .4-7 2.4z" fill="#5a3a28"/>
+    <path d="M14.4 16.4c3-2.4 16.2-2.4 19.2 0" fill="none" stroke="#cfd8dc" stroke-width="1.3"/>
+    <circle cx="24" cy="13.6" r="3" fill="#e6eef0" stroke="#9fb4ba" stroke-width=".8"/><circle cx="24" cy="13.6" r="1" fill="#9fb4ba"/>
+    <path d="M19.5 33.6c0 3.6 1.8 5 4.5 5s4.5-1.4 4.5-5" fill="none" stroke="#dfe7ea" stroke-width="1.1"/><circle cx="24" cy="38.8" r="1.3" fill="#dfe7ea"/>`,
+};
+
+const sleuthJr: Avatar = {
+  name: 'Sleuth Jr.', cute: 'boy', tagline: 'Has a magnifier and a hunch',
+  colors: ['#3d3020', '#f3c7a0', '#ffc861'],
+  back: body('#8a6a3e'),
+  accessory: `
+    <path d="M13.4 19c0-7.4 4.6-11 10.6-11s10.6 3.6 10.6 11z" fill="#a77b45"/>
+    <path d="M18 10v8.6M24 8v10.6M30 10v8.6M14 15h20" stroke="#7c5a30" stroke-width=".8"/>
+    <path d="M13.5 18.6l-1.2 5.2 2.8-.8zM34.5 18.6l1.2 5.2-2.8-.8z" fill="#8f6739"/>
+    <path d="M17 18.4c4 1.4 10 1.4 14 0l-.6 1.8c-4.2 1-8.6 1-12.8 0z" fill="#7c5a30"/>
+    <circle cx="35.2" cy="32" r="3.2" fill="#cdeaff" fill-opacity=".45" stroke="#ffc861" stroke-width="1.4"/><path d="M32.9 34.4l-2.6 3" stroke="#ffc861" stroke-width="1.8" stroke-linecap="round"/>`,
+};
+
+const bakerBo: Avatar = {
+  name: 'Baker Bo', cute: 'boy', tagline: 'Feeds the whole town. Hides nothing… probably.',
+  colors: ['#4a2a1d', '#c98d6a', '#ffd2a6'],
+  back: `${body('#e2894f')}<path d="M18.5 34.5c1.5-1.3 3.4-2 5.5-2s4 .7 5.5 2V45h-11z" fill="#f4efe6"/>`,
+  accessory: `
+    <path d="M13.6 22.4c0-3 .6-4.8 2.2-6v6.6zM34.4 22.4c0-3-.6-4.8-2.2-6v6.6z" fill="#2b1d16"/>
+    <path d="M15.2 14.4c-3.4-1-3.2-6.2 1-6.6 1-3.6 6-4.2 7.8-1.6 2-2.6 7-2 7.9 1.6 4.2.4 4.4 5.6 1 6.6z" fill="#fff"/>
+    <path d="M15.6 13.4h16.8v3.4H15.6z" fill="#f1ece4" stroke="#e0d8cc" stroke-width=".5"/>
+    <circle cx="30.6" cy="27.6" r=".9" fill="#fff" opacity=".7"/>`,
+};
+
+const bubbles: Avatar = {
+  name: 'Bubbles', cute: 'girl', tagline: 'Pops alibis like bubblegum',
+  colors: ['#4a1f45', '#f7cfb5', '#ff8ad8'],
+  back: `${body('#7a5cff')}<circle cx="11.6" cy="22" r="4.6" fill="#ff7ac6"/><circle cx="36.4" cy="22" r="4.6" fill="#ff7ac6"/>
+    <path d="M13 25c-1-9.4 4-15 11-15s12 5.6 11 15z" fill="#ff7ac6"/>`,
+  accessory: `
+    <path d="M13.6 21c0-6.2 4.4-10.6 10.4-10.6S34.4 14.8 34.4 21c-2.4-2.6-5-3.8-7.8-3.6L24 19.4l-2.6-2c-2.8-.2-5.4 1-7.8 3.6z" fill="#ff7ac6"/>
+    <circle cx="14.4" cy="19.4" r="1.5" fill="#ffe066"/><circle cx="33.6" cy="19.4" r="1.5" fill="#ffe066"/>
+    <circle cx="26.4" cy="28.6" r="3" fill="#ffb3e6" fill-opacity=".92"/><path d="M25 27.4a1.6 1.6 0 0 1 1.4-.8" stroke="#fff" stroke-width=".7" stroke-linecap="round" fill="none"/>`,
+};
+
+const mochi: Avatar = {
+  name: 'Mochi', cute: 'girl', tagline: 'Sweet, soft and suspiciously quiet',
+  colors: ['#1f3348', '#f9dcc4', '#ffb7c5'],
+  back: `${body('#ffb7c5')}<path d="M21 32.8l3 3.6 3-3.6" fill="none" stroke="#fff" stroke-width="1.1"/>
+    <circle cx="24" cy="8.8" r="4.3" fill="#2a2230"/><path d="M12.6 27.5c-1-11 4-17.3 11.4-17.3s12.4 6.3 11.4 17.3z" fill="#2a2230"/>`,
+  accessory: `
+    <path d="M13.5 20.6c0-6.6 4.3-10.4 10.5-10.4s10.5 3.8 10.5 10.4c-3.4-1.2-7-1.7-10.5-1.7s-7.1.5-10.5 1.7z" fill="#2a2230"/>
+    <g fill="#ffc2d1"><circle cx="31" cy="9.2" r="1.4"/><circle cx="32.7" cy="10.5" r="1.4"/><circle cx="32" cy="12.4" r="1.4"/><circle cx="30" cy="12.4" r="1.4"/><circle cx="29.3" cy="10.5" r="1.4"/></g>
+    <circle cx="31" cy="10.9" r=".8" fill="#ffd95a"/>`,
+};
+
+const pixie: Avatar = {
+  name: 'Pixie', cute: 'girl', tagline: 'Sprinkles chaos, denies everything',
+  colors: ['#2c2450', '#f2c6a6', '#b69cff'],
+  back: `${body('#2fd3b0')}<path d="M12.6 28c-1.4-11 3.4-18 11.4-18s12.8 7 11.4 18c-1.5 1-3.5 1-4.5 0l.2-8H16.9l.2 8c-1 1-3 1-4.5 0z" fill="#9d7bff"/>`,
+  accessory: `
+    <path d="M13.5 21c.5-7 4.5-11 10.5-11s10 4 10.5 10c-4-.3-8-2-10.5-4.8-2 2.8-6 5.3-10.5 5.8z" fill="#9d7bff"/>
+    <path d="M31 12l.9 1.9 2.1.3-1.5 1.5.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.5 2.1-.3z" fill="#ffe066"/>
+    <circle cx="17" cy="31" r=".6" fill="#ffe066"/><circle cx="33" cy="30" r=".5" fill="#fff"/>`,
+};
+
+const sunny: Avatar = {
+  name: 'Sunny', cute: 'girl', tagline: 'Too cheerful to be guilty. Right?',
+  colors: ['#4a3412', '#f5c9a5', '#ffd166'],
+  back: `${body('#ffd166')}<g fill="#d9622b"><circle cx="14" cy="18" r="4"/><circle cx="18" cy="12.6" r="4.3"/><circle cx="24" cy="10.6" r="4.5"/>
+    <circle cx="30" cy="12.6" r="4.3"/><circle cx="34" cy="18" r="4"/><circle cx="13" cy="24.5" r="3.6"/><circle cx="35" cy="24.5" r="3.6"/></g>`,
+  accessory: `
+    <g fill="#d9622b"><circle cx="18.6" cy="15.4" r="3"/><circle cx="24" cy="14.2" r="3.2"/><circle cx="29.4" cy="15.4" r="3"/></g>
+    <path d="M31.5 10.6l-4-2.2v4.4zM31.5 10.6l4-2.2v4.4z" fill="#ff5d8f"/><circle cx="31.5" cy="10.6" r="1.1" fill="#ff86a8"/>`,
+};
+
 const AVATARS: Avatar[] = [
   {
     name: 'Crimson Don',
@@ -34,17 +135,7 @@ const AVATARS: Avatar[] = [
       <path d="M14 37c1-6 5-9 10-9s9 3 10 9" fill="#17131d"/><path d="M22 29l2 3 2-3 2 8h-8z" fill="#f3f0e8"/>
       <path d="M28 17l-2 8" stroke="#c73f55" stroke-width="1.2"/>`,
   },
-  {
-    name: 'Velvet Widow',
-    lips: '#8e2a6e',
-    tagline: 'A smile sharpened into a weapon',
-    colors: ['#40195f', '#df9d84', '#c767e3'],
-    accessory: `
-      <path d="M15 19c0-9 4-14 9-14s9 5 9 14l-3-3-2-7-8 1-3 7z" fill="#201329"/>
-      <path d="M15 37c1-6 4-9 9-9s8 3 9 9" fill="#552069"/>
-      <path d="M29 10l5-3M30 13l6-1M31 16l5 2" stroke="#d989ed" stroke-width=".8" opacity=".8"/>
-      <circle cx="31" cy="27" r="1.4" fill="#e8a9f4"/>`,
-  },
+  sunny,
   {
     name: 'Neon Hacker',
     tagline: 'Owns every camera in the city',
@@ -65,16 +156,7 @@ const AVATARS: Avatar[] = [
       <path d="M19 18c1-1 2-1 3 0m4 0c1-1 2-1 3 0" stroke="#3b241d" stroke-width="1.3"/>
       <path d="M20 25c2 2 6 2 8 0-1 4-7 4-8 0z" fill="#40251e"/>`,
   },
-  {
-    name: 'Porcelain Phantom',
-    tagline: 'Nobody has seen the face beneath',
-    colors: ['#26304f', '#e8e4dc', '#84a2ff'],
-    accessory: `
-      <path d="M15 17c0-8 4-13 9-13s9 5 9 13l-4-5-10 1z" fill="#17203a"/>
-      <path d="M15 37c1-7 4-10 9-10s8 3 9 10" fill="#17203a"/>
-      <path d="M18 16c0-3 2-5 6-5s6 2 6 5v8c-2 3-4 4-6 4s-4-1-6-4z" fill="#eeece5"/>
-      <path d="M20 19l3 2-3 1m8-3l-3 2 3 1M24 23v3" fill="none" stroke="#4f6093" stroke-width="1.2"/>`,
-  },
+  littleDon,
   {
     name: 'Card Shark',
     tagline: 'Always knows the river card',
@@ -118,17 +200,7 @@ const AVATARS: Avatar[] = [
       <path d="M16 23l-2 3 2 3 2-3zm16 0l-2 3 2 3 2-3z" fill="#6cddff"/>
       <path d="M20 29l4 4 4-4" fill="none" stroke="#6cddff"/>`,
   },
-  {
-    name: 'Silent Blade',
-    tagline: 'The room goes quiet first',
-    colors: ['#332c38', '#9d6552', '#aaa2b5'],
-    accessory: `
-      <path d="M13 19C14 9 18 4 24 4s10 5 11 15l-5-5H18z" fill="#1d1b22"/>
-      <path d="M15 37c1-7 4-11 9-11s8 4 9 11" fill="#232128"/>
-      <path d="M17 21h14v6c-3 3-11 3-14 0z" fill="#292630"/>
-      <path d="M19 20l4 1m6-1l-4 1" stroke="#d9d2df" stroke-width="1.4"/>
-      <path d="M33 8l3 2-8 18-2-1z" fill="#c7c2ce"/><path d="M31 25l4 2" stroke="#ef495f" stroke-width="1.5"/>`,
-  },
+  docDimples,
   {
     name: 'Clockwork Gent',
     tagline: 'Every betrayal arrives on time',
@@ -150,16 +222,7 @@ const AVATARS: Avatar[] = [
       <circle cx="31" cy="9" r="3" fill="#ec4266"/><path d="M31 8c-3-4-5 0-2 2-1 3 3 4 4 1 3 1 4-3 1-4-1-3-4-2-3 1z" fill="#ec4266"/>
       <path d="M18 21h4m4 0h4" stroke="#36151f" stroke-width="2"/><path d="M24 29v8" stroke="#ec4266"/>`,
   },
-  {
-    name: 'Midnight Raven',
-    tagline: 'Carries messages no one survives',
-    colors: ['#222b4d', '#d8d1c5', '#7185e8'],
-    accessory: `
-      <path d="M13 16c2-9 5-13 11-13s9 4 11 13l-6-5H19z" fill="#111523"/>
-      <path d="M15 37c1-7 4-10 9-10s8 3 9 10" fill="#151a2b"/>
-      <path d="M17 18l7-4 8 5-8 5z" fill="#d8d1c5"/><path d="M24 19l12 3-12 3z" fill="#b8b1aa"/>
-      <circle cx="21" cy="19" r="1.2" fill="#e94a67"/><path d="M16 11l-4-5m19 5l5-5" stroke="#7185e8"/>`,
-  },
+  sleuthJr,
   {
     name: 'The Wildcard',
     tagline: 'Even the Mafia avoids this one',
@@ -171,16 +234,7 @@ const AVATARS: Avatar[] = [
       <path d="M18 18l5 1-3 4zm12 0l-5 1 3 4z" fill="#442052"/>
       <path d="M20 25c2 4 6 4 8 0-1 6-7 6-8 0z" fill="#df3f68"/>`,
   },
-  {
-    name: 'Undercover',
-    tagline: 'Three names, zero fingerprints',
-    colors: ['#173d49', '#7f4e3e', '#4eb4c6'],
-    accessory: `
-      <path d="M12 14h24l-5-4H17z" fill="#183039"/><path d="M18 10l2-6h9l3 6" fill="#203c45"/>
-      <path d="M15 37c1-6 4-9 9-9s8 3 9 9" fill="#17333c"/><path d="M20 29l4 5 4-5" fill="#ebe1cf"/>
-      <circle cx="20.5" cy="20.5" r="3" fill="#17252a" stroke="#69c8d8"/><circle cx="27.5" cy="20.5" r="3" fill="#17252a" stroke="#69c8d8"/>
-      <path d="M23.5 20.5h1M17 20l-3-2m17 2l3-2" stroke="#69c8d8"/>`,
-  },
+  bakerBo,
   {
     name: 'Lady Luck',
     tagline: 'Rolls sevens on purpose',
@@ -194,19 +248,7 @@ const AVATARS: Avatar[] = [
       <rect x="14.6" y="23.2" width="3.4" height="3.4" rx=".7" fill="#fffaf0"/><circle cx="16.3" cy="24.9" r=".6" fill="#1b1b1b"/>
       <rect x="30" y="23.2" width="3.4" height="3.4" rx=".7" fill="#fffaf0"/><circle cx="31.7" cy="24.9" r=".6" fill="#1b1b1b"/>`,
   },
-  {
-    name: 'Silk Assassin',
-    tagline: 'Leaves only a red ribbon',
-    colors: ['#3a0f17', '#f3d2c2', '#ff3b55'],
-    lips: '#b3122e',
-    back: `
-      <path d="M14 28c-1-13 2-22 10-22s11 9 10 22h-4V17H18v11z" fill="#0d0b10"/>
-      <path d="M15 42c1-7 4-11 9-11s8 4 9 11" fill="#151017"/><path d="M19 32.5c3 2 7 2 10 0" fill="none" stroke="#ff3b55" stroke-width="1.2"/>`,
-    accessory: `
-      <path d="M17 16.5c0-6.5 3-9.5 7-9.5s7 3 7 9.5z" fill="#0d0b10"/>
-      <path d="M16.6 18.8h14.8v3.2H16.6z" fill="#ff3b55" opacity=".88"/><path d="M31.4 19l4 1.5-4 1.3" fill="#ff3b55"/>
-      <path d="M19.5 20.4h2.5M26 20.4h2.5" stroke="#18131d" stroke-width="1.4" stroke-linecap="round"/>`,
-  },
+  bubbles,
   {
     name: 'Jazz Singer',
     tagline: 'Her ballads hide the codes',
@@ -221,19 +263,7 @@ const AVATARS: Avatar[] = [
       <circle cx="30.6" cy="12" r="2.4" fill="#7fb2ff"/><circle cx="30.6" cy="12" r=".9" fill="#fff"/>
       <g transform="rotate(18 35 29)"><rect x="33.8" y="26" width="2.4" height="7" rx="1.2" fill="#c9ced8"/><circle cx="35" cy="25.3" r="2" fill="#5b6270"/></g>`,
   },
-  {
-    name: 'Ice Queen',
-    tagline: 'Her alibi is colder than her stare',
-    colors: ['#16344d', '#f5dccd', '#8be3ff'],
-    lips: '#9b5b8f',
-    back: `
-      <path d="M13 37c-1-9 0-14-1-18 0-9 5-13 12-13s12 4 12 13c-1 4 0 9-1 18h-6V18H20v19z" fill="#e9eef4"/>
-      <path d="M15 42c1-7 4-11 9-11s8 4 9 11" fill="#2c6b94"/>`,
-    accessory: `
-      <path d="M17 17c1-6 4-9 7-9s6 3 7 9c-2-3-4-5-7-5s-5 2-7 5z" fill="#f4f7fb"/>
-      <path d="M18 9l2 2 2-3 2 3 2-3 2 3 2-2-1 3H19z" fill="#8be3ff" stroke="#dff8ff" stroke-width=".5"/>
-      <path d="M16.3 23.5v3M14.8 25h3M31.7 23.5v3M30.2 25h3" stroke="#bff2ff" stroke-width=".8" stroke-linecap="round"/>`,
-  },
+  mochi,
   {
     name: 'The Countess',
     tagline: 'Old money, older grudges',
@@ -276,19 +306,7 @@ const AVATARS: Avatar[] = [
       <circle cx="16.4" cy="25" r="1.8" fill="none" stroke="#f0a640" stroke-width=".9"/><circle cx="31.6" cy="25" r="1.8" fill="none" stroke="#f0a640" stroke-width=".9"/>
       <circle cx="34.5" cy="34" r="3.3" fill="#9fd4ff" opacity=".85"/><path d="M33.4 32.8a1.6 1.6 0 0 1 1.6-.8" stroke="#fff" stroke-width=".7" fill="none"/>`,
   },
-  {
-    name: 'Nightshade',
-    tagline: 'Sweet as berries, twice as deadly',
-    colors: ['#13361f', '#d7c0a4', '#74e08a'],
-    lips: '#6b2a8f',
-    back: `
-      <path d="M13 35c-2-5 0-10-1-16 0-9 5-14 12-14s12 5 12 14c-1 6 1 11-1 16-2 1-5 1-6-1V18H20v16c-2 2-5 2-7 1z" fill="#2f7a45"/>
-      <path d="M15 42c1-7 4-11 9-11s8 4 9 11" fill="#10261a"/>`,
-    accessory: `
-      <path d="M17 18c0-8 3-11 7-11 4 0 7 3 7 11-2-3-3-5-5-5-1 2-3 3-5 3-2 0-3 1-4 2z" fill="#3a8f54"/>
-      <path d="M29.5 9.5c3-1.4 5.5.6 5.6 3-3 1-5.4-.3-5.6-3zM14 12c-.4-2.8 1.8-4.6 4-4.4.4 2.8-1.6 4.6-4 4.4z" fill="#74e08a"/>
-      <circle cx="16.4" cy="24.6" r="1.1" fill="#8a4be0"/><circle cx="31.6" cy="24.6" r="1.1" fill="#8a4be0"/>`,
-  },
+  pixie,
   {
     name: 'Noir Detective',
     tagline: 'Follows every lie to its door',
@@ -305,15 +323,8 @@ const AVATARS: Avatar[] = [
 ];
 
 export const AVATAR_COUNT = AVATARS.length;
-/** Picker order mixes the later cast in with the originals; ids stay stable for saved picks. */
-export const AVATAR_ORDER: number[] = (() => {
-  const order: number[] = [];
-  for (let i = 1; i <= 15; i++) {
-    order.push(i);
-    if (i + 15 <= AVATAR_COUNT) order.push(i + 15);
-  }
-  return order;
-})();
+/** Picker order mixes cute and noir characters; ids stay stable for saved picks. */
+export const AVATAR_ORDER: number[] = [5, 17, 1, 16, 10, 19, 3, 18, 13, 23, 4, 20, 15, 2, 6, 21, 7, 22, 8, 24, 9, 11, 12, 14];
 export const avatarName = (avatar: number): string => AVATARS[avatar - 1]?.name ?? 'Unknown';
 export const avatarTagline = (avatar: number): string => AVATARS[avatar - 1]?.tagline ?? '';
 
@@ -327,7 +338,7 @@ export function avatarArt(avatar: number): string {
     <path d="M8 35c8 5 24 6 33-3" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="5"/>
     <circle cx="24" cy="24" r="22.25" fill="none" stroke="${accent}" stroke-opacity=".45" stroke-width="1.5"/>
     ${design.back ?? ''}
-    ${face(skin, design.lips)}
+    ${design.cute ? cuteFace(skin, design.cute === 'girl') : face(skin, design.lips)}
     ${design.accessory}
   </svg>`;
 }

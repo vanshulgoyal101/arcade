@@ -174,7 +174,7 @@ describe('mafia/dom', () => {
     expect(seg.map((b) => b.disabled)).toEqual([false, false, false, true, true]);
     expect(seg[3].title).toBe('Needs 9+ players');
     expect(seg[0].getAttribute('aria-pressed')).toBe('true');
-    expect(app.querySelector('.mafia-hint')?.textContent).toBe('Up to 2 Mafia with 6 players. 3 Mafia needs 9.');
+    expect(app.querySelector('.mafia-hint')?.textContent).toBe('3 Mafia unlocks at 9 players');
     expect(app.querySelector('.setup')?.textContent).toMatch(/1 Mafia.*3 Villagers/);
     click(seg[2]);
     await flush();
@@ -188,7 +188,7 @@ describe('mafia/dom', () => {
     await flush();
     const seg = [...app.querySelectorAll<HTMLButtonElement>('[data-action="mafia"]')];
     expect(seg.map((b) => b.disabled)).toEqual([false, false, true, true, true]);
-    expect(app.querySelector('.mafia-hint')?.textContent).toBe('1 Mafia with 5 players. 2 Mafia needs 6.');
+    expect(app.querySelector('.mafia-hint')?.textContent).toBe('2 Mafia unlocks at 6 players');
   });
 
   it('works out a fair Mafia count for every table size', async () => {
