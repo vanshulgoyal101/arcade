@@ -447,6 +447,12 @@ describe('mafia/dom', () => {
     click(app.querySelector('[data-action="avatar-menu"]'));
     expect(app.querySelectorAll('.av-opt').length).toBe(16);
     expect(app.querySelector('.av-opt[aria-pressed="true"]')?.getAttribute('data-value')).toBe('0');
+    expect(app.querySelector('.av-menu')?.classList.contains('fresh')).toBe(true);
+    api.state.mockResolvedValue({ ...lobby, version: 3 });
+    window.dispatchEvent(new Event('online'));
+    await flush();
+    expect(app.querySelector('.av-menu')?.classList.contains('fresh')).toBe(false);
+    expect(app.querySelectorAll('.av-opt').length).toBe(16);
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     screen(app).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -456,7 +462,7 @@ describe('mafia/dom', () => {
     document.body.click();
     expect(app.querySelector('.av-menu')).toBeNull();
 
-    const fox = makeView({ ...lobby, version: 2, me: { ...lobby.me, avatar: 1 }, players: lobby.players.map((p) => (p.seat === 1 ? { ...p, avatar: 1 } : p)) });
+    const fox = makeView({ ...lobby, version: 4, me: { ...lobby.me, avatar: 1 }, players: lobby.players.map((p) => (p.seat === 1 ? { ...p, avatar: 1 } : p)) });
     api.avatar.mockResolvedValue(fox);
     click(app.querySelector('[data-action="avatar-menu"]'));
     click(app.querySelector('.av-opt[data-value="1"]'));

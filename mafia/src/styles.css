@@ -411,8 +411,9 @@ body[data-phase="day"] .timer-track span { color: var(--town); }
   position: absolute; z-index: 20; top: calc(100% + 8px); left: -6px;
   display: grid; grid-template-columns: repeat(4, 44px); gap: 4px; padding: 8px;
   border: 1px solid var(--line); border-radius: 14px; background: var(--bg-raise);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .45); animation: rise .15s ease-out;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
 }
+.av-menu.fresh { animation: rise .15s ease-out; }
 .av-opt { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; font-size: 1.4rem; line-height: 1; cursor: pointer; }
 .av-opt[aria-pressed="true"] { background: var(--bg-soft); box-shadow: inset 0 0 0 2px var(--town); }
 @media (hover: hover) { .av-opt:hover { background: var(--bg-soft); } }

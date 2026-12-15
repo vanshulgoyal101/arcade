@@ -77,6 +77,7 @@ let pollTimer = 0;
 let expiredFor: number | null = null;
 let pendingHost: number | null = null;
 let avatarMenu = false;
+let avatarMenuFresh = false;
 let avatarSyncedFor = '';
 let homeTab: 'host' | 'join' = codeFromUrl() ? 'join' : 'host';
 let connectionLost = !navigator.onLine;
@@ -133,7 +134,7 @@ function myAvatar(v: View, p: Player): string {
   const options = [0, ...AVATARS.map((_, i) => i + 1)];
   return `<span class="av-wrap">
     <button type="button" class="av-btn" data-action="avatar-menu" aria-haspopup="true" aria-expanded="${avatarMenu}" aria-label="Change avatar" title="Change avatar">${avatar(p)}</button>
-    ${avatarMenu ? `<span class="av-menu" role="group" aria-label="Choose an avatar">
+    ${avatarMenu ? `<span class="av-menu${avatarMenuFresh ? ' fresh' : ''}" role="group" aria-label="Choose an avatar">
       ${options.map((n) => `<button type="button" class="av-opt" data-action="avatar" data-value="${n}" aria-pressed="${current === n}" aria-label="${n ? `Avatar ${AVATARS[n - 1]}` : 'Your initial'}">${n ? AVATARS[n - 1] : `<span class="av-letter" style="--h:${hue(p.seat)}">${initial(p.name)}</span>`}</button>`).join('')}
     </span>` : ''}
   </span>`;
@@ -776,6 +777,8 @@ function render(): void {
     ? `[data-action="${focusKey.dataset.action}"]${focusKey.dataset.seat ? `[data-seat="${focusKey.dataset.seat}"]` : ''}${focusKey.dataset.value ? `[data-value="${focusKey.dataset.value}"]` : ''}`
     : null;
   screen.innerHTML = !view ? homeHtml() : view.phase === 'lobby' ? lobbyHtml(view) : gameHtml(view);
+  // Only the opening render animates the avatar picker; live updates redraw it in place.
+  avatarMenuFresh = false;
   if (focusSelector) screen.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
   if (!view) {
     const focusTarget = screen.querySelector<HTMLInputElement>(homeTab === 'join' && !codeFromUrl() ? '#code' : '#name');
@@ -869,6 +872,7 @@ screen.addEventListener('click', (event) => {
       break;
     case 'avatar-menu':
       avatarMenu = !avatarMenu;
+      avatarMenuFresh = avatarMenu;
       render();
       if (avatarMenu) screen.querySelector<HTMLElement>('.av-opt[aria-pressed="true"]')?.focus({ preventScroll: true });
       break;
